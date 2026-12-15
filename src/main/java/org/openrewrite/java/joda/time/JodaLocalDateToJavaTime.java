@@ -53,6 +53,7 @@ public class JodaLocalDateToJavaTime extends Recipe {
     private static final MethodMatcher LDT_TO_DATE = new MethodMatcher("org.joda.time.LocalDateTime toDate()");
     private static final MethodMatcher TO_DATE_MIDNIGHT = new MethodMatcher("org.joda.time.LocalDate toDateMidnight()");
     private static final MethodMatcher GET_DAY_OF_WEEK = new MethodMatcher("org.joda.time.LocalDate getDayOfWeek()");
+    private static final MethodMatcher WITH_DAY_OF_WEEK = new MethodMatcher("org.joda.time.LocalDate withDayOfWeek(int)");
     private static final MethodMatcher TO_DT_AT_START = new MethodMatcher("org.joda.time.LocalDate toDateTimeAtStartOfDay()");
     private static final MethodMatcher TO_DT_AT_START_ZONE = new MethodMatcher("org.joda.time.LocalDate toDateTimeAtStartOfDay(org.joda.time.DateTimeZone)");
     private static final MethodMatcher TO_LOCAL_DATE_TIME = new MethodMatcher("org.joda.time.LocalDate toLocalDateTime(org.joda.time.LocalTime)");
@@ -150,6 +151,12 @@ public class JodaLocalDateToJavaTime extends Recipe {
                 }
                 if (GET_DAY_OF_WEEK.matches(method)) {
                     return JavaTemplate.apply("#{any(java.time.LocalDate)}.getDayOfWeek().getValue()", getCursor(), m.getCoordinates().replace(), m.getSelect());
+                }
+                if (WITH_DAY_OF_WEEK.matches(method)) {
+                    maybeAddImport("java.time.temporal.ChronoField");
+                    return JavaTemplate.builder("#{any(java.time.LocalDate)}.with(ChronoField.DAY_OF_WEEK, #{any(int)})")
+                            .imports("java.time.temporal.ChronoField").build()
+                            .apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), m.getArguments().get(0));
                 }
                 if (TO_DT_AT_START.matches(method)) {
                     maybeAddImport("java.time.ZoneId");
