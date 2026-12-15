@@ -154,6 +154,63 @@ class NoJodaTimeTest implements RewriteTest {
     }
 
     @Test
+    void migrateLocalDateAlongsideExistingFormatterBuilder() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.time.format.DateTimeFormatterBuilder;
+              import org.joda.time.LocalDate;
+
+              class Example {
+                  String today() {
+                      return new DateTimeFormatterBuilder()
+                              .appendPattern("uuuu-MM-dd")
+                              .toFormatter()
+                              .format(new LocalDate());
+                  }
+              }
+              """,
+            """
+              import java.time.LocalDate;
+              import java.time.format.DateTimeFormatterBuilder;
+
+              class Example {
+                  String today() {
+                      return new DateTimeFormatterBuilder()
+                              .appendPattern("uuuu-MM-dd")
+                              .toFormatter()
+                              .format(LocalDate.now());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotMigrateUnsupportedConstructorAlongsideFormatterBuilder() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.time.format.DateTimeFormatterBuilder;
+              import org.joda.time.LocalDate;
+
+              class Example {
+                  String format(Object value) {
+                      return new DateTimeFormatterBuilder()
+                              .appendPattern("uuuu-MM-dd")
+                              .toFormatter()
+                              .format(new LocalDate(value));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void dateMidnight() {
         rewriteRun(
           // language=java

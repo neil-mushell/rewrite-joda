@@ -41,6 +41,7 @@ import java.lang.reflect.Modifier;
 import java.lang.reflect.TypeVariable;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.time.format.DateTimeFormatterBuilder;
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
@@ -1161,7 +1162,9 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
         @Override
         public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
             Class<?> created = javaTimeClass(newClass.getType());
-            if (created != null) {
+            boolean formatterBuilder = created == DateTimeFormatterBuilder.class &&
+                    newClass.getArguments().stream().allMatch(J.Empty.class::isInstance);
+            if (created != null && !formatterBuilder) {
                 candidate.problems.add("Calls `new " + created.getSimpleName() + "(" + describe(newClass.getArguments()) +
                         ")`, which has no `java.time` equivalent");
             }
