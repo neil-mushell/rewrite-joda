@@ -195,4 +195,58 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
           )
         );
     }
+
+    @Test
+    void migrateUnboundDateTimeGetMillisReference() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Optional;
+              import java.util.function.ToLongFunction;
+              import org.joda.time.DateTime;
+
+              class A {
+                  ToLongFunction<DateTime> epoch = DateTime::getMillis;
+
+                  Optional<Long> from(Optional<DateTime> dateTime) {
+                      return dateTime.map(DateTime::getMillis);
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.util.Optional;
+              import java.util.function.ToLongFunction;
+
+              class A {
+                  ToLongFunction<ZonedDateTime> epoch = (ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli();
+
+                  Optional<Long> from(Optional<ZonedDateTime> dateTime) {
+                      return dateTime.map((ZonedDateTime dateTime1) -> dateTime1.toInstant().toEpochMilli());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeBoundDateTimeGetMillisReference() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.function.LongSupplier;
+              import org.joda.time.DateTime;
+
+              class A {
+                  LongSupplier epoch(DateTime dateTime) {
+                      return dateTime::getMillis;
+                  }
+              }
+              """
+          )
+        );
+    }
 }

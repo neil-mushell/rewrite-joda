@@ -119,6 +119,45 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void withNamedWeekday() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import static org.joda.time.DateTimeConstants.SUNDAY;
+
+              import org.joda.time.DateTimeConstants;
+              import org.joda.time.LocalDate;
+
+              class A {
+                  LocalDate start(LocalDate date) {
+                      return date.withDayOfWeek(DateTimeConstants.MONDAY);
+                  }
+
+                  LocalDate end(LocalDate date) {
+                      return date.withDayOfWeek(SUNDAY);
+                  }
+              }
+              """,
+            """
+              import java.time.DayOfWeek;
+              import java.time.LocalDate;
+
+              class A {
+                  LocalDate start(LocalDate date) {
+                      return date.with(DayOfWeek.MONDAY);
+                  }
+
+                  LocalDate end(LocalDate date) {
+                      return date.with(DayOfWeek.SUNDAY);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void doNotChangeUnrelatedWithDayOfWeek() {
         rewriteRun(
           //language=java

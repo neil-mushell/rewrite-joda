@@ -24,9 +24,12 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.VariableNameUtils;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.TypeUtils;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -101,6 +104,43 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     return replace(m, instant + ".toEpochMilli()", select);
                 }
                 return m;
+            }
+
+            @Override
+            public J visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
+                J.MemberReference m = (J.MemberReference) super.visitMemberReference(memberRef, ctx);
+                Expression receiver = m.getContaining();
+                J.Identifier name = receiver instanceof J.FieldAccess ? ((J.FieldAccess) receiver).getName() :
+                        receiver instanceof J.Identifier ? (J.Identifier) receiver : null;
+                JavaType.Parameterized function = TypeUtils.asParameterized(m.getType());
+                if (!GET_MILLIS.matches(m.getMethodType()) ||
+                        name == null || name.getFieldType() != null ||
+                        !TypeUtils.isOfClassType(receiver.getType(), "org.joda.time.DateTime") ||
+                        function == null ||
+                        function.getTypeParameters().isEmpty() ||
+                        !TypeUtils.isOfClassType(function.getTypeParameters().get(0), "org.joda.time.DateTime")) {
+                    return m;
+                }
+
+                String targetType;
+                if (TypeUtils.isOfClassType(function, "java.util.function.ToLongFunction")) {
+                    targetType = "java.util.function.ToLongFunction<java.time.ZonedDateTime>";
+                } else if (TypeUtils.isOfClassType(function, "java.util.function.Function") &&
+                        function.getTypeParameters().size() == 2 &&
+                        TypeUtils.isOfClassType(function.getTypeParameters().get(1), "java.lang.Long")) {
+                    targetType = "java.util.function.Function<java.time.ZonedDateTime, java.lang.Long>";
+                } else {
+                    return m;
+                }
+
+                String dateTime = VariableNameUtils.generateVariableName("dateTime", getCursor(),
+                        VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
+                maybeAddImport("java.time.ZonedDateTime");
+                return JavaTemplate.builder("(ZonedDateTime " + dateTime + ") -> " + dateTime + ".toInstant().toEpochMilli()")
+                        .imports("java.time.ZonedDateTime")
+                        .bindType(targetType)
+                        .build()
+                        .apply(updateCursor(m), m.getCoordinates().replace());
             }
 
             private J replace(J.MethodInvocation m, String code, Object... parameters) {
