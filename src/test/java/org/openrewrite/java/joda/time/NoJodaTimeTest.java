@@ -154,11 +154,12 @@ class NoJodaTimeTest implements RewriteTest {
     }
 
     @Test
-    void migrateLocalDateAlongsideExistingFormatterBuilder() {
+    void migrateLocalDateAlongsidePublicJavaTimeConstructors() {
         rewriteRun(
           //language=java
           java(
             """
+              import java.time.DateTimeException;
               import java.time.format.DateTimeFormatterBuilder;
               import org.joda.time.LocalDate;
 
@@ -167,18 +168,27 @@ class NoJodaTimeTest implements RewriteTest {
                       return new DateTimeFormatterBuilder();
                   }
 
+                  DateTimeException failure(String message) {
+                      return new DateTimeException(message);
+                  }
+
                   LocalDate today() {
                       return new LocalDate();
                   }
               }
               """,
             """
+              import java.time.DateTimeException;
               import java.time.LocalDate;
               import java.time.format.DateTimeFormatterBuilder;
 
               class Example {
                   DateTimeFormatterBuilder formatter() {
                       return new DateTimeFormatterBuilder();
+                  }
+
+                  DateTimeException failure(String message) {
+                      return new DateTimeException(message);
                   }
 
                   LocalDate today() {
