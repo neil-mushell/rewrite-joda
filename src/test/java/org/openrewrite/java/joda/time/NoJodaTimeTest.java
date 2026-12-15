@@ -163,11 +163,12 @@ class NoJodaTimeTest implements RewriteTest {
               import org.joda.time.LocalDate;
 
               class Example {
-                  String today() {
-                      return new DateTimeFormatterBuilder()
-                              .appendPattern("uuuu-MM-dd")
-                              .toFormatter()
-                              .format(new LocalDate());
+                  DateTimeFormatterBuilder formatter() {
+                      return new DateTimeFormatterBuilder();
+                  }
+
+                  LocalDate today() {
+                      return new LocalDate();
                   }
               }
               """,
@@ -176,11 +177,12 @@ class NoJodaTimeTest implements RewriteTest {
               import java.time.format.DateTimeFormatterBuilder;
 
               class Example {
-                  String today() {
-                      return new DateTimeFormatterBuilder()
-                              .appendPattern("uuuu-MM-dd")
-                              .toFormatter()
-                              .format(LocalDate.now());
+                  DateTimeFormatterBuilder formatter() {
+                      return new DateTimeFormatterBuilder();
+                  }
+
+                  LocalDate today() {
+                      return LocalDate.now();
                   }
               }
               """
@@ -198,11 +200,12 @@ class NoJodaTimeTest implements RewriteTest {
               import org.joda.time.LocalDate;
 
               class Example {
-                  String format(Object value) {
-                      return new DateTimeFormatterBuilder()
-                              .appendPattern("uuuu-MM-dd")
-                              .toFormatter()
-                              .format(new LocalDate(value));
+                  DateTimeFormatterBuilder formatter() {
+                      return new DateTimeFormatterBuilder();
+                  }
+
+                  LocalDate day(Object value) {
+                      return new LocalDate(value);
                   }
               }
               """
