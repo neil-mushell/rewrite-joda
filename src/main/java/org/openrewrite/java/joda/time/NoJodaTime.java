@@ -35,6 +35,7 @@ import org.openrewrite.marker.Markers;
 
 import java.lang.ref.SoftReference;
 import java.lang.ref.WeakReference;
+import java.lang.reflect.Executable;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
@@ -1161,7 +1162,7 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
         @Override
         public J.NewClass visitNewClass(J.NewClass newClass, ExecutionContext ctx) {
             Class<?> created = javaTimeClass(newClass.getType());
-            if (created != null) {
+            if (created != null && Arrays.stream(created.getConstructors()).noneMatch(c -> accepts(c, newClass.getArguments()))) {
                 candidate.problems.add("Calls `new " + created.getSimpleName() + "(" + describe(newClass.getArguments()) +
                         ")`, which has no `java.time` equivalent");
             }
@@ -1314,22 +1315,27 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
 
     private static boolean hasMethod(Class<?> receiver, String name, boolean isStatic, List<Expression> arguments,
                                      @Nullable JavaType returnType) {
-        List<Expression> args = arguments.size() == 1 && arguments.get(0) instanceof J.Empty ? emptyList() : arguments;
         for (Method method : PUBLIC_METHODS.get(receiver)) {
-            if (!method.getName().equals(name) || Modifier.isStatic(method.getModifiers()) != isStatic ||
-                    method.getParameterCount() != args.size()) {
-                continue;
-            }
-            Class<?>[] parameterTypes = method.getParameterTypes();
-            boolean argumentsFit = true;
-            for (int i = 0; i < args.size() && argumentsFit; i++) {
-                argumentsFit = accepts(parameterTypes[i], args.get(i).getType());
-            }
-            if (argumentsFit && (method.getGenericReturnType() instanceof TypeVariable || returns(method.getReturnType(), returnType))) {
+            if (method.getName().equals(name) && Modifier.isStatic(method.getModifiers()) == isStatic && accepts(method, arguments) &&
+                    (method.getGenericReturnType() instanceof TypeVariable || returns(method.getReturnType(), returnType))) {
                 return true;
             }
         }
         return false;
+    }
+
+    private static boolean accepts(Executable executable, List<Expression> arguments) {
+        List<Expression> args = arguments.size() == 1 && arguments.get(0) instanceof J.Empty ? emptyList() : arguments;
+        if (executable.getParameterCount() != args.size()) {
+            return false;
+        }
+        Class<?>[] parameterTypes = executable.getParameterTypes();
+        for (int i = 0; i < args.size(); i++) {
+            if (!accepts(parameterTypes[i], args.get(i).getType())) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private static boolean accepts(Class<?> parameter, @Nullable JavaType argument) {

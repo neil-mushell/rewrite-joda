@@ -154,6 +154,76 @@ class NoJodaTimeTest implements RewriteTest {
     }
 
     @Test
+    void migrateLocalDateAlongsidePublicJavaTimeConstructors() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.time.DateTimeException;
+              import java.time.format.DateTimeFormatterBuilder;
+              import org.joda.time.LocalDate;
+
+              class Example {
+                  DateTimeFormatterBuilder formatter() {
+                      return new DateTimeFormatterBuilder();
+                  }
+
+                  DateTimeException failure(String message) {
+                      return new DateTimeException(message);
+                  }
+
+                  LocalDate today() {
+                      return new LocalDate();
+                  }
+              }
+              """,
+            """
+              import java.time.DateTimeException;
+              import java.time.LocalDate;
+              import java.time.format.DateTimeFormatterBuilder;
+
+              class Example {
+                  DateTimeFormatterBuilder formatter() {
+                      return new DateTimeFormatterBuilder();
+                  }
+
+                  DateTimeException failure(String message) {
+                      return new DateTimeException(message);
+                  }
+
+                  LocalDate today() {
+                      return LocalDate.now();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotMigrateUnsupportedConstructorAlongsideFormatterBuilder() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.time.format.DateTimeFormatterBuilder;
+              import org.joda.time.LocalDate;
+
+              class Example {
+                  DateTimeFormatterBuilder formatter() {
+                      return new DateTimeFormatterBuilder();
+                  }
+
+                  LocalDate day(Object value) {
+                      return new LocalDate(value);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void dateMidnight() {
         rewriteRun(
           // language=java
