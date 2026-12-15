@@ -157,8 +157,19 @@ public class JodaLocalDateToJavaTime extends Recipe {
                 }
                 if (WITH_DAY_OF_WEEK.matches(method)) {
                     Expression day = method.getArguments().get(0);
-                    J.Identifier name = day instanceof J.FieldAccess ? ((J.FieldAccess) day).getName() :
-                            day instanceof J.Identifier ? (J.Identifier) day : null;
+                    J.Identifier name = null;
+                    if (day instanceof J.Identifier) {
+                        name = (J.Identifier) day;
+                    } else if (day instanceof J.FieldAccess) {
+                        J.FieldAccess access = (J.FieldAccess) day;
+                        Expression qualifier = access.getTarget();
+                        J.Identifier typeName = qualifier instanceof J.Identifier ? (J.Identifier) qualifier :
+                                qualifier instanceof J.FieldAccess ? ((J.FieldAccess) qualifier).getName() : null;
+                        if (typeName != null && typeName.getFieldType() == null &&
+                                TypeUtils.isOfClassType(qualifier.getType(), "org.joda.time.DateTimeConstants")) {
+                            name = access.getName();
+                        }
+                    }
                     JavaType.Variable field = name == null ? null : name.getFieldType();
                     if (field != null && TypeUtils.isOfClassType(field.getOwner(), "org.joda.time.DateTimeConstants")) {
                         for (DayOfWeek weekday : DayOfWeek.values()) {

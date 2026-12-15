@@ -158,6 +158,30 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void doNotDiscardEvaluationOfWeekdayQualifier() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTimeConstants;
+              import org.joda.time.LocalDate;
+
+              class A {
+                  static <T> T evaluated(T value) {
+                      System.out.println("evaluated");
+                      return value;
+                  }
+
+                  LocalDate next(LocalDate date) {
+                      return date.withDayOfWeek(A.<DateTimeConstants>evaluated(null).MONDAY);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void doNotChangeUnrelatedWithDayOfWeek() {
         rewriteRun(
           //language=java
