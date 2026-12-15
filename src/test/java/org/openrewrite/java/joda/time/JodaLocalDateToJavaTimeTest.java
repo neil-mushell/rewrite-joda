@@ -182,6 +182,34 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void doNotPartiallyMigrateNamedWeekdayUsedInSwitch() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTimeConstants;
+              import org.joda.time.LocalDate;
+
+              class A {
+                  LocalDate start(LocalDate date) {
+                      return date.withDayOfWeek(DateTimeConstants.MONDAY);
+                  }
+
+                  boolean isMonday(int weekday) {
+                      switch (weekday) {
+                          case DateTimeConstants.MONDAY:
+                              return true;
+                          default:
+                              return false;
+                      }
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void doNotChangeUnrelatedWithDayOfWeek() {
         rewriteRun(
           //language=java

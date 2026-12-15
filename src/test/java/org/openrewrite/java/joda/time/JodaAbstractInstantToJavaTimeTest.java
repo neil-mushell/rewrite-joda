@@ -232,6 +232,53 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void unboundGetMillisKeepsPrimitiveOverload() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.function.Function;
+              import java.util.function.ToLongFunction;
+              import org.joda.time.DateTime;
+
+              class A {
+                  private static int classify(ToLongFunction<DateTime> callback) {
+                      return 1;
+                  }
+
+                  private static int classify(Function<DateTime, Long> callback) {
+                      return 2;
+                  }
+
+                  int select() {
+                      return classify(DateTime::getMillis);
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.util.function.Function;
+              import java.util.function.ToLongFunction;
+
+              class A {
+                  private static int classify(ToLongFunction<ZonedDateTime> callback) {
+                      return 1;
+                  }
+
+                  private static int classify(Function<ZonedDateTime, Long> callback) {
+                      return 2;
+                  }
+
+                  int select() {
+                      return classify((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void doNotChangeBoundDateTimeGetMillisReference() {
         rewriteRun(
           //language=java
