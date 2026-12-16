@@ -17,6 +17,7 @@ package org.openrewrite.java.joda.time;
 
 import lombok.EqualsAndHashCode;
 import lombok.Value;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Preconditions;
 import org.openrewrite.Recipe;
@@ -24,6 +25,7 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.ShortenFullyQualifiedTypeReferences;
 import org.openrewrite.java.VariableNameUtils;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
@@ -39,16 +41,22 @@ import java.util.List;
 public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
     String displayName = "Migrate Joda-Time `toDate` method references to Java time";
 
-    String description = "Rewrites supported `DateTime::toDate` and bound `toDate` references using `Date.from`, preserving eager receiver evaluation when a supplier is returned or passed to an implicit receiver.";
+    String description = "Rewrites supported `DateTime` and `Instant` references to `toDate` using `Date.from`, preserving eager receiver evaluation for bound references.";
 
     private static final MethodMatcher TO_DATE = new MethodMatcher("org.joda.time.base.AbstractInstant toDate()", true);
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(new UsesType<>("org.joda.time.DateTime", true), new JavaVisitor<ExecutionContext>() {
+        return Preconditions.check(Preconditions.or(new UsesType<>("org.joda.time.DateTime", true),
+                new UsesType<>("org.joda.time.Instant", true)), new JavaVisitor<ExecutionContext>() {
             @Override
             public J visitBlock(J.Block block, ExecutionContext ctx) {
-                J.Block b = (J.Block) super.visitBlock(block, ctx);
+                J.Block b = rewriteReturnedReference(block);
+                updateCursor(b);
+                return super.visitBlock(b, ctx);
+            }
+
+            private J.Block rewriteReturnedReference(J.Block b) {
                 List<Statement> statements = b.getStatements();
                 if (statements.isEmpty() || !(statements.get(statements.size() - 1) instanceof J.Return)) {
                     return b;
@@ -67,9 +75,7 @@ public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
                 Expression receiver = reference.getContaining();
                 if (!TO_DATE.matches(reference.getMethodType()) ||
                         !TypeUtils.isOfClassType(receiver.getType(), "org.joda.time.DateTime") ||
-                        supplier == null || !TypeUtils.isOfClassType(supplier, "java.util.function.Supplier") ||
-                        supplier.getTypeParameters().size() != 1 ||
-                        !TypeUtils.isOfClassType(supplier.getTypeParameters().get(0), "java.util.Date")) {
+                        !isDateSupplier(supplier)) {
                     return b;
                 }
 
@@ -93,26 +99,58 @@ public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
             public J visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
                 J.MemberReference m = (J.MemberReference) super.visitMemberReference(memberRef, ctx);
                 Expression receiver = m.getContaining();
+                boolean instant = JodaTimeTypes.isInstant(receiver.getType());
+                boolean dateTime = TypeUtils.isOfClassType(receiver.getType(), "org.joda.time.DateTime") ||
+                        TypeUtils.isOfClassType(receiver.getType(), "java.time.ZonedDateTime");
+                if (!TO_DATE.matches(m.getMethodType()) || (!instant && !dateTime)) {
+                    return m;
+                }
                 J.Identifier name = receiver instanceof J.FieldAccess ? ((J.FieldAccess) receiver).getName() :
                         receiver instanceof J.Identifier ? (J.Identifier) receiver : null;
                 JavaType.Parameterized function = TypeUtils.asParameterized(m.getType());
-                if (!TO_DATE.matches(m.getMethodType()) || name == null || name.getFieldType() != null ||
-                        !TypeUtils.isOfClassType(receiver.getType(), "org.joda.time.DateTime") || function == null ||
+                if (isDateSupplier(function)) {
+                    String captured = VariableNameUtils.generateVariableName("capturedInstant", getCursor(),
+                            VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
+                    String capture = instant ? "java.util.Objects.requireNonNull(#{any(java.time.Instant)})" :
+                            "#{any(java.time.ZonedDateTime)}.toInstant()";
+                    // Keep capture inside the argument expression so surrounding evaluations still run in order.
+                    J rewritten = JavaTemplate.builder("((java.util.function.Function<java.time.Instant, java.util.function.Supplier<java.util.Date>>) " +
+                                    captured + " -> () -> java.util.Date.from(" + captured + ")).apply(" + capture + ")")
+                            .bindType("java.util.function.Supplier<java.util.Date>")
+                            .build()
+                            .apply(updateCursor(m), m.getCoordinates().replace(), receiver);
+                    doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                    return rewritten;
+                }
+                String jodaReceiver = instant ? "org.joda.time.Instant" : "org.joda.time.DateTime";
+                if (name == null || name.getFieldType() != null || function == null ||
                         !TypeUtils.isOfClassType(function, "java.util.function.Function") || function.getTypeParameters().size() != 2 ||
-                        !TypeUtils.isOfClassType(function.getTypeParameters().get(0), "org.joda.time.DateTime") ||
+                        !TypeUtils.isOfClassType(function.getTypeParameters().get(0), jodaReceiver) ||
                         !TypeUtils.isOfClassType(function.getTypeParameters().get(1), "java.util.Date")) {
                     return m;
                 }
 
-                String dateTime = VariableNameUtils.generateVariableName("dateTime", getCursor(),
+                if (instant) {
+                    return JavaTemplate.builder("java.util.Date::from")
+                            .bindType("java.util.function.Function<java.time.Instant, java.util.Date>")
+                            .build()
+                            .apply(updateCursor(m), m.getCoordinates().replace());
+                }
+                String date = VariableNameUtils.generateVariableName("dateTime", getCursor(),
                         VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
                 maybeAddImport("java.time.ZonedDateTime");
-                return JavaTemplate.builder("(ZonedDateTime " + dateTime + ") -> java.util.Date.from(" + dateTime + ".toInstant())")
+                return JavaTemplate.builder("(ZonedDateTime " + date + ") -> java.util.Date.from(" + date + ".toInstant())")
                         .imports("java.time.ZonedDateTime")
                         .bindType("java.util.function.Function<java.time.ZonedDateTime, java.util.Date>")
                         .build()
                         .apply(updateCursor(m), m.getCoordinates().replace());
             }
         });
+    }
+
+    private static boolean isDateSupplier(JavaType.@Nullable Parameterized supplier) {
+        return supplier != null && TypeUtils.isOfClassType(supplier, "java.util.function.Supplier") &&
+               supplier.getTypeParameters().size() == 1 &&
+               TypeUtils.isOfClassType(supplier.getTypeParameters().get(0), "java.util.Date");
     }
 }

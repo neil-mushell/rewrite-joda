@@ -161,7 +161,7 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotChangeBoundDateTimeReferenceAfterAnotherArgument() {
+    void migrateBoundDateTimeReferencesInAssignmentsAndArguments() {
         rewriteRun(
           //language=java
           java(
@@ -171,8 +171,31 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
               import org.joda.time.DateTime;
 
               class A {
-                  Supplier<Date> supplier(DateTime date) {
-                      return keep(first(), date::toDate);
+                  Supplier<Date> supplier(A target, DateTime date) {
+                      Supplier<Date> assigned = date::toDate;
+                      return target.keep(first(), date::toDate);
+                  }
+
+                  int first() {
+                      return 1;
+                  }
+
+                  Supplier<Date> keep(int first, Supplier<Date> supplier) {
+                      return supplier;
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Date;
+              import java.util.function.Function;
+              import java.util.function.Supplier;
+
+              class A {
+                  Supplier<Date> supplier(A target, ZonedDateTime date) {
+                      Supplier<Date> assigned = ((Function<Instant, Supplier<Date>>) capturedInstant -> () -> Date.from(capturedInstant)).apply(date.toInstant());
+                      return target.keep(first(), ((Function<Instant, Supplier<Date>>) capturedInstant -> () -> Date.from(capturedInstant)).apply(date.toInstant()));
                   }
 
                   int first() {
@@ -189,13 +212,51 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void migrateBoundAndUnboundInstantReferences() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Date;
+              import java.util.function.Function;
+              import java.util.function.Supplier;
+              import org.joda.time.Instant;
+
+              class A {
+                  Function<Instant, Date> convert = Instant::toDate;
+
+                  Supplier<Date> supplier(Instant instant) {
+                      return instant::toDate;
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.util.Date;
+              import java.util.Objects;
+              import java.util.function.Function;
+              import java.util.function.Supplier;
+
+              class A {
+                  Function<Instant, Date> convert = java.util.Date::from;
+
+                  Supplier<Date> supplier(Instant instant) {
+                      return ((Function<Instant, Supplier<Date>>) capturedInstant -> () -> Date.from(capturedInstant)).apply(Objects.requireNonNull(instant));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void preserveBoundArgumentBehaviorAtRuntime(@TempDir Path tempDir) {
         String assertions = """
 
                   public static void main(String[] args) {
                       A a = new A();
                       Supplier<Date> supplier = a.supplier(a.sample());
-                      if (a.receiverCalls != 1 || a.keepCalls != 1) {
+                      if (a.receiverCalls != 1 || a.keepCalls != 1 || a.order != 123) {
                           throw new AssertionError("The receiver and the enclosing call must run during supplier creation");
                       }
                       Date first = supplier.get();
@@ -208,7 +269,7 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
                           a.supplier(null);
                           throw new AssertionError("A null receiver must fail during supplier creation");
                       } catch (NullPointerException expected) {
-                          if (a.receiverCalls != 2 || a.keepCalls != 1) {
+                          if (a.receiverCalls != 2 || a.keepCalls != 1 || a.order != 123123) {
                               throw new AssertionError("The enclosing call must not run after a null receiver");
                           }
                       }
@@ -225,8 +286,20 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
               class A {
                   int receiverCalls;
                   int keepCalls;
+                  int order;
+
+                  A target() {
+                      order = order * 10 + 1;
+                      return this;
+                  }
+
+                  int first() {
+                      order = order * 10 + 2;
+                      return 0;
+                  }
 
                   DateTime lookup(DateTime date) {
+                      order = order * 10 + 3;
                       receiverCalls++;
                       return date;
                   }
@@ -236,10 +309,10 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
                   }
 
                   Supplier<Date> supplier(DateTime date) {
-                      return keep(lookup(date)::toDate);
+                      return target().keep(first(), lookup(date)::toDate);
                   }
 
-                  Supplier<Date> keep(Supplier<Date> supplier) {
+                  Supplier<Date> keep(int first, Supplier<Date> supplier) {
                       keepCalls++;
                       return supplier;
                   }
@@ -252,13 +325,26 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
               import java.time.ZoneId;
               import java.time.ZonedDateTime;
               import java.util.Date;
+              import java.util.function.Function;
               import java.util.function.Supplier;
 
               class A {
                   int receiverCalls;
                   int keepCalls;
+                  int order;
+
+                  A target() {
+                      order = order * 10 + 1;
+                      return this;
+                  }
+
+                  int first() {
+                      order = order * 10 + 2;
+                      return 0;
+                  }
 
                   ZonedDateTime lookup(ZonedDateTime date) {
+                      order = order * 10 + 3;
                       receiverCalls++;
                       return date;
                   }
@@ -268,11 +354,10 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
                   }
 
                   Supplier<Date> supplier(ZonedDateTime date) {
-                      Instant capturedInstant = lookup(date).toInstant();
-                      return keep((java.util.function.Supplier<Date>) () -> Date.from(capturedInstant));
+                      return target().keep(first(), ((Function<Instant, Supplier<Date>>) capturedInstant -> () -> Date.from(capturedInstant)).apply(lookup(date).toInstant()));
                   }
 
-                  Supplier<Date> keep(Supplier<Date> supplier) {
+                  Supplier<Date> keep(int first, Supplier<Date> supplier) {
                       keepCalls++;
                       return supplier;
                   }
