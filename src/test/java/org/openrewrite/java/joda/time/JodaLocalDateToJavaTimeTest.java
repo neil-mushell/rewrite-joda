@@ -99,7 +99,7 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
               import org.joda.time.LocalDate;
 
               class A {
-                  LocalDate withWeekday(LocalDate date, byte day) {
+                  LocalDate withWeekday(LocalDate date, int day) {
                       return date.withDayOfWeek(day);
                   }
               }
@@ -109,7 +109,7 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
               import java.time.temporal.ChronoField;
 
               class A {
-                  LocalDate withWeekday(LocalDate date, byte day) {
+                  LocalDate withWeekday(LocalDate date, int day) {
                       return date.with(ChronoField.DAY_OF_WEEK, day);
                   }
               }
