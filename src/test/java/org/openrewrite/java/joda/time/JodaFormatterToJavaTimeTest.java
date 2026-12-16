@@ -258,6 +258,122 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void migrateFormatterFactoriesWithKnownPatterns() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.format.DateTimeFormat;
+              import org.joda.time.format.DateTimeFormatter;
+
+              class A {
+                  static final String YEAR = "YYYY";
+                  static final String DAY = "-MM-dd";
+                  static final String PATTERN = YEAR + DAY;
+
+                  DateTimeFormatter formatter() {
+                      String localPattern = "yyyy-MM-dd";
+                      return DateTimeFormat.forPattern(localPattern);
+                  }
+
+                  DateTimeFormatter qualified() {
+                      return DateTimeFormat.forPattern(A.PATTERN);
+                  }
+              }
+              """,
+            """
+              import java.time.format.DateTimeFormatter;
+
+              class A {
+                  static final String YEAR = "YYYY";
+                  static final String DAY = "-MM-dd";
+                  static final String PATTERN = YEAR + DAY;
+
+                  DateTimeFormatter formatter() {
+                      String localPattern = "yyyy-MM-dd";
+                      return DateTimeFormatter.ofPattern(localPattern);
+                  }
+
+                  DateTimeFormatter qualified() {
+                      return DateTimeFormatter.ofPattern("yyyy-MM-dd");
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateFormattingWithEffectivelyFinalLocalPattern() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTime;
+
+              class A {
+                  String print(DateTime date) {
+                      String pattern = "YYYY-MM-dd";
+                      return date.toString((pattern));
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.time.format.DateTimeFormatter;
+
+              class A {
+                  String print(ZonedDateTime date) {
+                      String pattern = "YYYY-MM-dd";
+                      return date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeFormatterFactoryWithReassignedPattern() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.format.DateTimeFormat;
+              import org.joda.time.format.DateTimeFormatter;
+
+              class A {
+                  DateTimeFormatter formatter(String suffix) {
+                      String pattern = "yyyy-MM-dd";
+                      pattern += suffix;
+                      return DateTimeFormat.forPattern(pattern);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeFormatterFactoryWithCallerProvidedPattern() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.format.DateTimeFormat;
+              import org.joda.time.format.DateTimeFormatter;
+
+              class A {
+                  DateTimeFormatter formatter(String pattern) {
+                      return DateTimeFormat.forPattern(pattern);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void translatePatternLetters() {
         assertThat(JodaFormatterToJavaTime.translatePattern("dd/MM/YYYY HH:mm:ss ZZ [ZZZ]")).isEqualTo("dd/MM/yyyy HH:mm:ss xxx '['VV']'");
         assertThat(JodaFormatterToJavaTime.translatePattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ")).isEqualTo("yyyy-MM-dd'T'HH:mm:ss.SSSZ");

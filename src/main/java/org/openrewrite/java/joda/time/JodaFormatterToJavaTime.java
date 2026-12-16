@@ -34,7 +34,9 @@ import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Value
@@ -105,20 +107,18 @@ public class JodaFormatterToJavaTime extends Recipe {
 
                 if (FOR_PATTERN.matches(method)) {
                     Expression pattern = m.getArguments().get(0);
-                    String translated = translatedLiteral(pattern);
-                    if (translated != null) {
-                        maybeAddImport("java.time.format.DateTimeFormatter");
-                        return JavaTemplate.builder("DateTimeFormatter.ofPattern(\"" + escape(translated) + "\")")
-                                .imports("java.time.format.DateTimeFormatter").build()
-                                .apply(getCursor(), m.getCoordinates().replace());
+                    String original = knownPattern(pattern);
+                    String translated = original == null ? null : translatePattern(original);
+                    if (translated == null) {
+                        return m;
                     }
-                    if (isUnchangedConstant(pattern)) {
-                        maybeAddImport("java.time.format.DateTimeFormatter");
-                        return JavaTemplate.builder("DateTimeFormatter.ofPattern(#{any(String)})")
-                                .imports("java.time.format.DateTimeFormatter").build()
-                                .apply(getCursor(), m.getCoordinates().replace(), pattern);
-                    }
-                    return m;
+                    boolean retainPattern = !(pattern instanceof J.Literal) && translated.equals(original);
+                    maybeAddImport("java.time.format.DateTimeFormatter");
+                    JavaTemplate template = JavaTemplate.builder("DateTimeFormatter.ofPattern(" + patternArgument(translated, retainPattern) + ")")
+                            .imports("java.time.format.DateTimeFormatter").build();
+                    return retainPattern ?
+                            template.apply(getCursor(), m.getCoordinates().replace(), pattern) :
+                            template.apply(getCursor(), m.getCoordinates().replace());
                 }
                 if (STYLE.matches(method) && STYLES.containsKey(m.getSimpleName())) {
                     maybeAddImport("java.time.format.DateTimeFormatter");
@@ -191,23 +191,20 @@ public class JodaFormatterToJavaTime extends Recipe {
                     String receiverType = javaType(m.getSelect());
                     boolean withLocale = m.getArguments().size() == 2;
                     Expression pattern = m.getArguments().get(0);
-                    JavaType.Variable field = pattern instanceof J.Identifier ? ((J.Identifier) pattern).getFieldType() : null;
-                    Expression literal = !withLocale && field != null && field.getOwner() instanceof JavaType.FullyQualified ?
-                            constantInitializer(pattern) : pattern;
-                    String translated = translatedLiteral(literal);
+                    String original = withLocale && !(pattern instanceof J.Literal) ? null : knownPattern(pattern);
+                    String translated = original == null ? null : translatePattern(original);
                     if (receiverType == null || translated == null) {
                         return m;
                     }
-                    boolean retainConstant = literal != pattern && translated.equals(((J.Literal) literal).getValue());
+                    boolean retainPattern = !(pattern instanceof J.Literal) && translated.equals(original);
                     String receiver = "java.time.Instant".equals(receiverType) ?
                             "#{any(java.time.Instant)}.atZone(ZoneOffset.UTC)" : "#{any(" + receiverType + ")}";
                     maybeAddImport("java.time.format.DateTimeFormatter");
                     maybeAddImport("java.time.ZoneOffset");
-                    String javaPattern = retainConstant ? "#{any(java.lang.String)}" : "\"" + escape(translated) + "\"";
-                    JavaTemplate template = JavaTemplate.builder(receiver + ".format(DateTimeFormatter.ofPattern(" + javaPattern +
+                    JavaTemplate template = JavaTemplate.builder(receiver + ".format(DateTimeFormatter.ofPattern(" + patternArgument(translated, retainPattern) +
                                     (withLocale ? ", #{any(java.util.Locale)}))" : "))"))
                             .imports("java.time.format.DateTimeFormatter", "java.time.ZoneOffset").build();
-                    if (retainConstant) {
+                    if (retainPattern) {
                         return template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), pattern);
                     }
                     return withLocale ?
@@ -257,9 +254,8 @@ public class JodaFormatterToJavaTime extends Recipe {
                 if (formatter instanceof J.MethodInvocation) {
                     J.MethodInvocation invocation = (J.MethodInvocation) formatter;
                     String name = invocation.getSimpleName();
-                    if (("forPattern".equals(name) || "ofPattern".equals(name)) && invocation.getArguments().get(0) instanceof J.Literal) {
-                        Object value = ((J.Literal) invocation.getArguments().get(0)).getValue();
-                        return value instanceof String ? (String) value : null;
+                    if (("forPattern".equals(name) || "ofPattern".equals(name)) && !invocation.getArguments().isEmpty()) {
+                        return knownPattern(invocation.getArguments().get(0));
                     }
                     if (ISO.matches(invocation) && ISO_FORMATS.containsKey(name)) {
                         String code = ISO_FORMATS.get(name);
@@ -290,22 +286,84 @@ public class JodaFormatterToJavaTime extends Recipe {
                 return initializer != null && hasZone(initializer);
             }
 
-            private @Nullable String translatedLiteral(@Nullable Expression pattern) {
-                if (pattern instanceof J.Literal && ((J.Literal) pattern).getValue() instanceof String) {
-                    return translatePattern((String) ((J.Literal) pattern).getValue());
+            private @Nullable String knownPattern(Expression expression) {
+                return knownPattern(expression, new HashSet<>());
+            }
+
+            private @Nullable String knownPattern(@Nullable Expression expression, Set<JavaType.Variable> resolving) {
+                if (expression instanceof J.Literal) {
+                    Object value = ((J.Literal) expression).getValue();
+                    return value instanceof String ? (String) value : null;
                 }
-                return null;
+                if (expression instanceof J.Parentheses && ((J.Parentheses<?>) expression).getTree() instanceof Expression) {
+                    return knownPattern((Expression) ((J.Parentheses<?>) expression).getTree(), resolving);
+                }
+                if (expression instanceof J.Binary && ((J.Binary) expression).getOperator() == J.Binary.Type.Addition) {
+                    J.Binary concatenation = (J.Binary) expression;
+                    String left = knownPattern(concatenation.getLeft(), resolving);
+                    String right = knownPattern(concatenation.getRight(), resolving);
+                    return left == null || right == null ? null : left + right;
+                }
+                JavaType.Variable variable = variable(expression);
+                if (variable == null || !resolving.add(variable)) {
+                    return null;
+                }
+                try {
+                    if (expression instanceof J.FieldAccess) {
+                        Expression target = ((J.FieldAccess) expression).getTarget();
+                        if (!variable.hasFlags(Flag.Static, Flag.Final) || !(target instanceof J.Identifier) ||
+                                ((J.Identifier) target).getFieldType() != null ||
+                                !TypeUtils.isOfType(target.getType(), variable.getOwner())) {
+                            return null;
+                        }
+                    }
+                    return knownPattern(stableInitializer(variable), resolving);
+                } finally {
+                    resolving.remove(variable);
+                }
             }
 
-            private boolean isUnchangedConstant(Expression pattern) {
-                Expression initializer = constantInitializer(pattern);
-                return initializer instanceof J.Literal &&
-                       String.valueOf(((J.Literal) initializer).getValue()).equals(translatedLiteral(initializer));
+            private @Nullable Expression stableInitializer(JavaType.Variable variable) {
+                J.CompilationUnit cu = getCursor().firstEnclosing(J.CompilationUnit.class);
+                if (cu == null || !variable.hasFlags(Flag.Final) && !(variable.getOwner() instanceof JavaType.Method)) {
+                    return null;
+                }
+                AtomicReference<@Nullable Expression> found = new AtomicReference<>();
+                int[] declarations = {0};
+                boolean[] written = {false};
+                new JavaIsoVisitor<Integer>() {
+                    @Override
+                    public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable v, Integer p) {
+                        if (variable.equals(v.getVariableType())) {
+                            declarations[0]++;
+                            found.set(v.getInitializer());
+                        }
+                        return super.visitVariable(v, p);
+                    }
+
+                    @Override
+                    public J.Assignment visitAssignment(J.Assignment assignment, Integer p) {
+                        written[0] |= variable.equals(variable(assignment.getVariable()));
+                        return super.visitAssignment(assignment, p);
+                    }
+
+                    @Override
+                    public J.AssignmentOperation visitAssignmentOperation(J.AssignmentOperation assignment, Integer p) {
+                        written[0] |= variable.equals(variable(assignment.getVariable()));
+                        return super.visitAssignmentOperation(assignment, p);
+                    }
+                }.visit(cu, 0);
+                return declarations[0] == 1 && !written[0] ? found.get() : null;
             }
 
-            private @Nullable Expression constantInitializer(Expression pattern) {
-                JavaType.Variable variable = pattern instanceof J.Identifier ? ((J.Identifier) pattern).getFieldType() : null;
-                return variable != null && variable.hasFlags(Flag.Final) ? initializer(pattern) : null;
+            private JavaType.@Nullable Variable variable(@Nullable Expression expression) {
+                if (expression instanceof J.Parentheses && ((J.Parentheses<?>) expression).getTree() instanceof Expression) {
+                    return variable((Expression) ((J.Parentheses<?>) expression).getTree());
+                }
+                if (expression instanceof J.Identifier) {
+                    return ((J.Identifier) expression).getFieldType();
+                }
+                return expression instanceof J.FieldAccess ? ((J.FieldAccess) expression).getName().getFieldType() : null;
             }
 
             private @Nullable Expression initializer(Expression expression) {
@@ -351,6 +409,10 @@ public class JodaFormatterToJavaTime extends Recipe {
             }
         }
         return false;
+    }
+
+    private static String patternArgument(String translated, boolean retainPattern) {
+        return retainPattern ? "#{any(java.lang.String)}" : "\"" + escape(translated) + "\"";
     }
 
     private static String escape(String pattern) {
