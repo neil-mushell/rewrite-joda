@@ -110,7 +110,8 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
             new JodaDateMidnightToJavaTime(),
             new JodaInstantToJavaTime(),
             new JodaTimePeriodToJavaTime(),
-            new JodaPropertyToJavaTime()
+            new JodaPropertyToJavaTime(),
+            new JodaDateTimeConstantsToJavaTime()
     );
 
     private static final List<Recipe> TYPE_MIGRATION = Arrays.asList(

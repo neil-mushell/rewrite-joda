@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java.joda.time;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -107,32 +108,6 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotMigrateReadableInstantThatReceivesAnInstant() {
-        // `ReadableInstant` becomes `ZonedDateTime`, like the `DateTime` values that usually flow through it
-        // language=java
-        rewriteRun(
-          // ChangeType renames the types in a call's Joda-Time method but keeps the method, such as plusDays(int)
-          spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder()
-            .parserTypedTrees(ParserTypes.Erasure).build()),
-          java(
-            """
-              import org.joda.time.Instant;
-              import org.joda.time.ReadableInstant;
-
-              class A {
-                  public void foo(ReadableInstant ri) {
-                      ri.toString();
-                  }
-                  public void bar() {
-                      foo(new Instant());
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void compareWithMillisWithoutInventingAZone() {
         rewriteRun(
           //language=java
@@ -194,5 +169,234 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Test
+    void migrateUnboundDateTimeGetMillisReference() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Optional;
+              import java.util.function.ToLongFunction;
+              import org.joda.time.DateTime;
+
+              class A {
+                  ToLongFunction<DateTime> epoch = DateTime::getMillis;
+
+                  ToLongFunction<DateTime> epoch() {
+                      return DateTime::getMillis;
+                  }
+
+                  Optional<Long> from(Optional<DateTime> dateTime) {
+                      return dateTime.map(DateTime::getMillis);
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.util.Optional;
+              import java.util.function.ToLongFunction;
+
+              class A {
+                  ToLongFunction<ZonedDateTime> epoch = dateTime -> dateTime.toInstant().toEpochMilli();
+
+                  ToLongFunction<ZonedDateTime> epoch() {
+                      return dateTime -> dateTime.toInstant().toEpochMilli();
+                  }
+
+                  Optional<Long> from(Optional<ZonedDateTime> dateTime) {
+                      return dateTime.map(dateTime1 -> dateTime1.toInstant().toEpochMilli());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unboundGetMillisKeepsPrimitiveOverload() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.function.Function;
+              import java.util.function.ToLongFunction;
+              import org.joda.time.DateTime;
+
+              class A {
+                  private static int classify(ToLongFunction<DateTime> callback) {
+                      return 1;
+                  }
+
+                  private static int classify(Function<DateTime, Long> callback) {
+                      return 2;
+                  }
+
+                  int select() {
+                      return classify(DateTime::getMillis);
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.util.function.Function;
+              import java.util.function.ToLongFunction;
+
+              class A {
+                  private static int classify(ToLongFunction<ZonedDateTime> callback) {
+                      return 1;
+                  }
+
+                  private static int classify(Function<ZonedDateTime, Long> callback) {
+                      return 2;
+                  }
+
+                  int select() {
+                      return classify((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateUnboundGetMillisReferenceInStream() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.List;
+              import org.joda.time.DateTime;
+
+              class A {
+                  long[] epochs(List<DateTime> dateTimes) {
+                      return dateTimes.stream().mapToLong(DateTime::getMillis).toArray();
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.util.List;
+
+              class A {
+                  long[] epochs(List<ZonedDateTime> dateTimes) {
+                      return dateTimes.stream().mapToLong(dateTime -> dateTime.toInstant().toEpochMilli()).toArray();
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateUnboundGetMillisReferenceInComparator() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Comparator;
+              import org.joda.time.DateTime;
+
+              class A {
+                  Comparator<DateTime> byEpoch = Comparator.comparing(DateTime::getMillis);
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.util.Comparator;
+
+              class A {
+                  Comparator<ZonedDateTime> byEpoch = Comparator.comparing((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli());
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unboundGetMillisKeepsParameterTypeInferredByGenericMethod() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Comparator;
+              import java.util.List;
+              import org.joda.time.DateTime;
+
+              class A {
+                  void sort(List<DateTime> dateTimes) {
+                      dateTimes.sort(Comparator.comparingLong(DateTime::getMillis).reversed());
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.util.Comparator;
+              import java.util.List;
+
+              class A {
+                  void sort(List<ZonedDateTime> dateTimes) {
+                      dateTimes.sort(Comparator.comparingLong((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli()).reversed());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Nested
+    class NoChange implements RewriteTest {
+
+        @Override
+        public void defaults(RecipeSpec spec) {
+            JodaAbstractInstantToJavaTimeTest.this.defaults(spec);
+        }
+
+        @Test
+        void doNotMigrateReadableInstantThatReceivesAnInstant() {
+            // `ReadableInstant` becomes `ZonedDateTime`, like the `DateTime` values that usually flow through it
+            // language=java
+            rewriteRun(
+              // ChangeType renames the types in a call's Joda-Time method but keeps the method, such as plusDays(int)
+              spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder()
+                .parserTypedTrees(ParserTypes.Erasure).build()),
+              java(
+                """
+                  import org.joda.time.Instant;
+                  import org.joda.time.ReadableInstant;
+
+                  class A {
+                      public void foo(ReadableInstant ri) {
+                          ri.toString();
+                      }
+                      public void bar() {
+                          foo(new Instant());
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeBoundDateTimeGetMillisReference() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import java.util.function.LongSupplier;
+                  import org.joda.time.DateTime;
+
+                  class A {
+                      LongSupplier epoch(DateTime dateTime) {
+                          return dateTime::getMillis;
+                      }
+                  }
+                  """
+              )
+            );
+        }
     }
 }

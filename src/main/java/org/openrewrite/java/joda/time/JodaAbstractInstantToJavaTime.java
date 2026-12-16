@@ -17,6 +17,7 @@ package org.openrewrite.java.joda.time;
 
 import lombok.EqualsAndHashCode;
 import lombok.Value;
+import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Preconditions;
 import org.openrewrite.Recipe;
@@ -24,9 +25,17 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.VariableNameUtils;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
+import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.TypeUtils;
+
+import java.util.ArrayDeque;
+import java.util.Deque;
+
+import static java.util.Collections.singletonList;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -101,6 +110,99 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     return replace(m, instant + ".toEpochMilli()", select);
                 }
                 return m;
+            }
+
+            @Override
+            public J visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
+                J.MemberReference m = (J.MemberReference) super.visitMemberReference(memberRef, ctx);
+                Expression receiver = m.getContaining();
+                J.Identifier name = receiver instanceof J.FieldAccess ? ((J.FieldAccess) receiver).getName() :
+                        receiver instanceof J.Identifier ? (J.Identifier) receiver : null;
+                JavaType.Parameterized function = TypeUtils.asParameterized(m.getType());
+                if (!GET_MILLIS.matches(m.getMethodType()) ||
+                        name == null || name.getFieldType() != null ||
+                        !TypeUtils.isOfClassType(receiver.getType(), "org.joda.time.DateTime") ||
+                        function == null ||
+                        function.getTypeParameters().isEmpty() ||
+                        !TypeUtils.isOfClassType(function.getTypeParameters().get(0), "org.joda.time.DateTime")) {
+                    return m;
+                }
+
+                String targetType;
+                if (TypeUtils.isOfClassType(function, "java.util.function.ToLongFunction")) {
+                    targetType = "java.util.function.ToLongFunction<java.time.ZonedDateTime>";
+                } else if (TypeUtils.isOfClassType(function, "java.util.function.Function") &&
+                        function.getTypeParameters().size() == 2 &&
+                        TypeUtils.isOfClassType(function.getTypeParameters().get(1), "java.lang.Long")) {
+                    targetType = "java.util.function.Function<java.time.ZonedDateTime, java.lang.Long>";
+                } else {
+                    return m;
+                }
+
+                String dateTime = VariableNameUtils.generateVariableName("dateTime", getCursor(),
+                        VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
+                String parameter = isTargetTypeKnownWithoutLambda(memberRef) ? dateTime : "(ZonedDateTime " + dateTime + ")";
+                maybeAddImport("java.time.ZonedDateTime");
+                return JavaTemplate.builder(parameter + " -> " + dateTime + ".toInstant().toEpochMilli()")
+                        .imports("java.time.ZonedDateTime")
+                        .bindType(targetType)
+                        .build()
+                        .apply(updateCursor(m), m.getCoordinates().replace());
+            }
+
+            // Java only picks between overloads by a lambda's return type, or infers a method type variable from
+            // a lambda's parameters, when the lambda declares its parameter types. Anywhere else the target type
+            // is fixed by the context and the parameter type can be left out.
+            private boolean isTargetTypeKnownWithoutLambda(J.MemberReference memberRef) {
+                Cursor parentCursor = getCursor().getParentTreeCursor();
+                Object parent = parentCursor.getValue();
+                if (parent instanceof J.Return) {
+                    return parentCursor.dropParentUntil(p -> p instanceof J.MethodDeclaration || p instanceof J.Lambda)
+                            .getValue() instanceof J.MethodDeclaration;
+                }
+                if (parent instanceof J.VariableDeclarations.NamedVariable || parent instanceof J.Assignment) {
+                    return true;
+                }
+                if (!(parent instanceof J.MethodInvocation)) {
+                    return false;
+                }
+                J.MethodInvocation invocation = (J.MethodInvocation) parent;
+                JavaType.Method invoked = invocation.getMethodType();
+                int index = invocation.getArguments().indexOf(memberRef);
+                if (invoked == null || index < 0) {
+                    return false;
+                }
+                JavaType.Method declaration = null;
+                Deque<JavaType.FullyQualified> types = new ArrayDeque<>(singletonList(invoked.getDeclaringType()));
+                while (!types.isEmpty()) {
+                    JavaType.FullyQualified type = types.pop();
+                    for (JavaType.Method method : type.getMethods()) {
+                        if (method.getName().equals(invoked.getName())) {
+                            if (declaration != null) {
+                                return false;
+                            }
+                            declaration = method;
+                        }
+                    }
+                    if (type.getSupertype() != null) {
+                        types.push(type.getSupertype());
+                    }
+                    types.addAll(type.getInterfaces());
+                }
+                if (declaration == null || index >= declaration.getParameterTypes().size()) {
+                    return false;
+                }
+                JavaType.Parameterized parameter = TypeUtils.asParameterized(declaration.getParameterTypes().get(index));
+                if (parameter == null || parameter.getTypeParameters().isEmpty()) {
+                    return false;
+                }
+                JavaType input = parameter.getTypeParameters().get(0);
+                if (input instanceof JavaType.GenericTypeVariable && "?".equals(((JavaType.GenericTypeVariable) input).getName()) &&
+                        ((JavaType.GenericTypeVariable) input).getBounds().size() == 1) {
+                    input = ((JavaType.GenericTypeVariable) input).getBounds().get(0);
+                }
+                return !(input instanceof JavaType.GenericTypeVariable &&
+                        declaration.getDeclaredFormalTypeNames().contains(((JavaType.GenericTypeVariable) input).getName()));
             }
 
             private J replace(J.MethodInvocation m, String code, Object... parameters) {

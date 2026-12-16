@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java.joda.time;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -91,6 +92,108 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void withDayOfWeek() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.LocalDate;
+
+              class A {
+                  LocalDate withWeekday(LocalDate date, int day) {
+                      return date.withDayOfWeek(day);
+                  }
+              }
+              """,
+            """
+              import java.time.LocalDate;
+              import java.time.temporal.ChronoField;
+
+              class A {
+                  LocalDate withWeekday(LocalDate date, int day) {
+                      return date.with(ChronoField.DAY_OF_WEEK, day);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void withNamedWeekday() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import static org.joda.time.DateTimeConstants.SUNDAY;
+
+              import org.joda.time.DateTimeConstants;
+              import org.joda.time.LocalDate;
+
+              class A {
+                  LocalDate start(LocalDate date) {
+                      return date.withDayOfWeek(DateTimeConstants.MONDAY);
+                  }
+
+                  LocalDate end(LocalDate date) {
+                      return date.withDayOfWeek(SUNDAY);
+                  }
+              }
+              """,
+            """
+              import java.time.DayOfWeek;
+              import java.time.LocalDate;
+
+              class A {
+                  LocalDate start(LocalDate date) {
+                      return date.with(DayOfWeek.MONDAY);
+                  }
+
+                  LocalDate end(LocalDate date) {
+                      return date.with(DayOfWeek.SUNDAY);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepUnrelatedWithDayOfWeekMethod() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.LocalDate;
+
+              class A {
+                  int withDayOfWeek(int day) {
+                      return LocalDate.now().getDayOfWeek() + day;
+                  }
+
+                  int call(int day) {
+                      return this.withDayOfWeek(day);
+                  }
+              }
+              """,
+            """
+              import java.time.LocalDate;
+
+              class A {
+                  int withDayOfWeek(int day) {
+                      return LocalDate.now().getDayOfWeek().getValue() + day;
+                  }
+
+                  int call(int day) {
+                      return this.withDayOfWeek(day);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void localDateToDate() {
         rewriteRun(
           //language=java
@@ -128,5 +231,66 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Nested
+    class NoChange implements RewriteTest {
+
+        @Override
+        public void defaults(RecipeSpec spec) {
+            JodaLocalDateToJavaTimeTest.this.defaults(spec);
+        }
+
+        @Test
+        void doNotChangeEvaluatedWeekdayQualifier() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTimeConstants;
+                  import org.joda.time.LocalDate;
+
+                  class A {
+                      static <T> T evaluated(T value) {
+                          System.out.println("evaluated");
+                          return value;
+                      }
+
+                      LocalDate next(LocalDate date) {
+                          return date.withDayOfWeek(A.<DateTimeConstants>evaluated(null).MONDAY);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeNamedWeekdayUsedInSwitch() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTimeConstants;
+                  import org.joda.time.LocalDate;
+
+                  class A {
+                      LocalDate start(LocalDate date) {
+                          return date.withDayOfWeek(DateTimeConstants.MONDAY);
+                      }
+
+                      boolean isMonday(int weekday) {
+                          switch (weekday) {
+                              case DateTimeConstants.MONDAY:
+                                  return true;
+                              default:
+                                  return false;
+                          }
+                      }
+                  }
+                  """
+              )
+            );
+        }
     }
 }
