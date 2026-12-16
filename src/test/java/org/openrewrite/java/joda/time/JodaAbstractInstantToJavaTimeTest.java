@@ -119,7 +119,7 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void migrateSameTypeComparisonWithRequiredArgument() {
+    void migrateSameTypeComparisonsAtMillisecondPrecision() {
         rewriteRun(
           //language=java
           java(
@@ -129,17 +129,22 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
 
               class A {
                   boolean compare(Instant left, Instant right) {
-                      return left.isBefore(Objects.requireNonNull(right)) || left.isEqual(new Instant(0));
+                      return left.isBefore(Objects.requireNonNull(right))
+                          || left.isAfter(Objects.requireNonNull(right))
+                          || left.isEqual(new Instant(0));
                   }
               }
               """,
             """
               import java.time.Instant;
+              import java.util.Comparator;
               import java.util.Objects;
 
               class A {
                   boolean compare(Instant left, Instant right) {
-                      return left.isBefore(Objects.requireNonNull(right)) || left.equals(Instant.ofEpochMilli(0));
+                      return (Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(left, Objects.requireNonNull(right)) < 0)
+                          || (Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(left, Objects.requireNonNull(right)) > 0)
+                          || (Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(left, Instant.ofEpochMilli(0)) == 0);
                   }
               }
               """
@@ -296,6 +301,7 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               import java.time.Instant;
               import java.time.ZonedDateTime;
               import java.time.format.DateTimeFormatter;
+              import java.util.Comparator;
               import java.util.Date;
 
               class A {
@@ -304,15 +310,15 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
                       ZonedDateTime.now().getZone();
                       ZonedDateTime.now().toInstant().isAfter(Instant.ofEpochMilli(1234567890L));
                       Instant.now().isAfter(Instant.ofEpochMilli(1234567890L));
-                      ZonedDateTime.now().isAfter(ZonedDateTime.now().minusDays(1));
-                      Instant.now().isAfter(Instant.now().minus(Duration.ofDays(1)));
+                      java.lang.Integer.valueOf(java.lang.Integer.signum(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), ZonedDateTime.now().minusDays(1)))).equals(1);
+                      java.lang.Integer.valueOf(java.lang.Integer.signum(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.now().minus(Duration.ofDays(1))))).equals(1);
                       ZonedDateTime.now().toInstant().isBefore(Instant.ofEpochMilli(1234567890L));
                       Instant.now().isBefore(Instant.ofEpochMilli(1234567890L));
-                      ZonedDateTime.now().isBefore(ZonedDateTime.now().plusDays(1));
-                      Instant.now().isBefore(Instant.now().plus(Duration.ofDays(1)));
+                      java.lang.Integer.valueOf(java.lang.Integer.signum(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), ZonedDateTime.now().plusDays(1)))).equals(-1);
+                      java.lang.Integer.valueOf(java.lang.Integer.signum(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.now().plus(Duration.ofDays(1))))).equals(-1);
                       ZonedDateTime.now().isBefore(ZonedDateTime.now());
                       ZonedDateTime.now().toInstant().equals(Instant.ofEpochMilli(1234567890L));
-                      ZonedDateTime.now().isEqual(ZonedDateTime.now().plusDays(1));
+                      java.lang.Integer.valueOf(java.lang.Integer.signum(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), ZonedDateTime.now().plusDays(1)))).equals(0);
                       Date.from(ZonedDateTime.now().toInstant());
                       ZonedDateTime.now().toInstant();
                       ZonedDateTime.now().toString();

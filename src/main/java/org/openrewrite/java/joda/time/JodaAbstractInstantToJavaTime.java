@@ -127,10 +127,6 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     boolean argumentIsDateTime = JodaTimeTypes.isDateTime(original.getType());
                     if ((argumentIsInstant || argumentIsDateTime) && isKnownNonNull(original)) {
                         String argument = argumentIsInstant ? "#{any(java.time.Instant)}" : "#{any(java.time.ZonedDateTime)}";
-                        if (isInstant == argumentIsInstant) {
-                            String name = isInstant && IS_EQUAL_INSTANT.matches(method) ? "equals" : m.getSimpleName();
-                            return replace(m, receiver + "." + name + "(" + argument + ")", select, m.getArguments().get(0));
-                        }
                         // compare evaluates both arguments before converting either operand to epoch milliseconds.
                         maybeAddImport("java.time.Instant");
                         maybeAddImport("java.util.Comparator");
