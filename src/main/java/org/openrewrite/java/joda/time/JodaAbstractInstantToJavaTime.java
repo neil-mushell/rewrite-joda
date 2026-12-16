@@ -17,6 +17,7 @@ package org.openrewrite.java.joda.time;
 
 import lombok.EqualsAndHashCode;
 import lombok.Value;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Preconditions;
@@ -45,18 +46,24 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
     String description = "Migrates Joda-Time `AbstractInstant` method calls to their Java time equivalents, for both " +
             "date times and instants.";
 
+    private static final MethodMatcher DATE_TIME_MINUS = new MethodMatcher("org.joda.time.DateTime minus*(..)");
+    private static final MethodMatcher DATE_TIME_NOW = new MethodMatcher("org.joda.time.DateTime now(..)");
+    private static final MethodMatcher DATE_TIME_PLUS = new MethodMatcher("org.joda.time.DateTime plus*(..)");
     private static final MethodMatcher GET_MILLIS = new MethodMatcher("org.joda.time.base.BaseDateTime getMillis()");
     private static final MethodMatcher GET_MILLIS_READABLE = new MethodMatcher("org.joda.time.ReadableInstant getMillis()");
+    private static final MethodMatcher INSTANT_MINUS = new MethodMatcher("org.joda.time.Instant minus(..)");
     private static final MethodMatcher INSTANT_NOW = new MethodMatcher("org.joda.time.Instant now()");
-    private static final MethodMatcher IS_AFTER_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant isAfter(org.joda.time.ReadableInstant)", true);
+    private static final MethodMatcher INSTANT_PLUS = new MethodMatcher("org.joda.time.Instant plus(..)");
+    private static final MethodMatcher IS_AFTER_INSTANT = new MethodMatcher("org.joda.time.ReadableInstant isAfter(org.joda.time.ReadableInstant)", true);
     private static final MethodMatcher IS_AFTER_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isAfter(long)", true);
     private static final MethodMatcher IS_AFTER_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isAfterNow()", true);
-    private static final MethodMatcher IS_BEFORE_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant isBefore(org.joda.time.ReadableInstant)", true);
+    private static final MethodMatcher IS_BEFORE_INSTANT = new MethodMatcher("org.joda.time.ReadableInstant isBefore(org.joda.time.ReadableInstant)", true);
     private static final MethodMatcher IS_BEFORE_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isBefore(long)", true);
     private static final MethodMatcher IS_BEFORE_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isBeforeNow()", true);
-    private static final MethodMatcher IS_EQUAL_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant isEqual(org.joda.time.ReadableInstant)", true);
+    private static final MethodMatcher IS_EQUAL_INSTANT = new MethodMatcher("org.joda.time.ReadableInstant isEqual(org.joda.time.ReadableInstant)", true);
     private static final MethodMatcher IS_EQUAL_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isEqual(long)", true);
     private static final MethodMatcher IS_EQUAL_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isEqualNow()", true);
+    private static final MethodMatcher REQUIRE_NON_NULL = new MethodMatcher("java.util.Objects requireNonNull(..)");
     private static final MethodMatcher TO_DATE = new MethodMatcher("org.joda.time.base.AbstractInstant toDate()", true);
     private static final MethodMatcher TO_DATE_TIME = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTime()", true);
     private static final MethodMatcher TO_DATE_TIME_ISO = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTimeISO()", true);
@@ -64,6 +71,29 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
     private static final MethodMatcher TO_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant toInstant()", true);
     private static final MethodMatcher TO_STRING_FORMATTER = new MethodMatcher("org.joda.time.base.AbstractInstant toString(org.joda.time.format.DateTimeFormatter)", true);
     private static final MethodMatcher ZONED_DATE_TIME_NOW = new MethodMatcher("java.time.ZonedDateTime now(..)");
+
+    static boolean isReadableInstantComparison(JavaType.@Nullable Method method) {
+        return IS_AFTER_INSTANT.matches(method) || IS_BEFORE_INSTANT.matches(method) || IS_EQUAL_INSTANT.matches(method);
+    }
+
+    static boolean isKnownNonNull(Expression expression) {
+        if (expression instanceof J.Parentheses && ((J.Parentheses<?>) expression).getTree() instanceof Expression) {
+            return isKnownNonNull((Expression) ((J.Parentheses<?>) expression).getTree());
+        }
+        if (expression instanceof J.TypeCast) {
+            return isKnownNonNull(((J.TypeCast) expression).getExpression());
+        }
+        return expression instanceof J.NewClass || DATE_TIME_NOW.matches(expression) || INSTANT_NOW.matches(expression) ||
+               DATE_TIME_PLUS.matches(expression) || DATE_TIME_MINUS.matches(expression) ||
+               INSTANT_PLUS.matches(expression) || INSTANT_MINUS.matches(expression) || REQUIRE_NON_NULL.matches(expression) ||
+               ZONED_DATE_TIME_NOW.matches(expression) || TO_INSTANT.matches(expression) && expression instanceof J.MethodInvocation &&
+               isConcreteJodaInstant(((J.MethodInvocation) expression).getSelect());
+    }
+
+    private static boolean isConcreteJodaInstant(@Nullable Expression expression) {
+        return expression != null && (TypeUtils.isOfClassType(expression.getType(), "org.joda.time.DateTime") ||
+                                      TypeUtils.isOfClassType(expression.getType(), "org.joda.time.Instant"));
+    }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
@@ -94,10 +124,12 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     Expression original = method.getArguments().get(0);
                     boolean argumentIsInstant = JodaTimeTypes.isInstant(original.getType());
                     boolean argumentIsDateTime = JodaTimeTypes.isDateTime(original.getType());
-                    if ((isDateTime && argumentIsInstant || isInstant && argumentIsDateTime) &&
-                            (original instanceof J.NewClass || TO_INSTANT.matches(original) ||
-                             INSTANT_NOW.matches(original) || ZONED_DATE_TIME_NOW.matches(original))) {
+                    if ((argumentIsInstant || argumentIsDateTime) && isKnownNonNull(original)) {
                         String argument = argumentIsInstant ? "#{any(java.time.Instant)}" : "#{any(java.time.ZonedDateTime)}";
+                        if (isInstant == argumentIsInstant) {
+                            String name = isInstant && IS_EQUAL_INSTANT.matches(method) ? "equals" : m.getSimpleName();
+                            return replace(m, receiver + "." + name + "(" + argument + ")", select, m.getArguments().get(0));
+                        }
                         // compare evaluates both arguments before converting either operand to epoch milliseconds.
                         maybeAddImport("java.time.Instant");
                         maybeAddImport("java.util.Comparator");

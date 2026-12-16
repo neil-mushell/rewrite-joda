@@ -811,8 +811,22 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                         !parsesTheSame(method.getMethodType().getDeclaringType(), method.getArguments().get(0))) {
                         c.jodaParses.add(method.getId());
                     }
+                    if (JodaAbstractInstantToJavaTime.isReadableInstantComparison(method.getMethodType()) &&
+                            !JodaAbstractInstantToJavaTime.isKnownNonNull(method.getArguments().get(0))) {
+                        c.problems.add("Calls Joda-Time's `" + method.getSimpleName() + "(ReadableInstant)` with an argument that may be null, which Joda-Time treats as the current instant");
+                    }
                     passesAsObject(method.getMethodType(), method.getArguments(), c);
                     return super.visitMethodInvocation(method, c);
+                }
+
+                @Override
+                public J.MemberReference visitMemberReference(J.MemberReference memberRef, Candidate c) {
+                    if (getCursor().firstEnclosing(Javadoc.class) == null &&
+                            JodaAbstractInstantToJavaTime.isReadableInstantComparison(memberRef.getMethodType())) {
+                        c.problems.add("References Joda-Time's `" + memberRef.getReference().getSimpleName() +
+                                "(ReadableInstant)`, which treats null arguments as the current instant");
+                    }
+                    return super.visitMemberReference(memberRef, c);
                 }
 
                 @Override
