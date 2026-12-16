@@ -211,6 +211,8 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
     public static class Accumulator {
         final Map<String, Path> typeDeclarations = new HashMap<>();
         final Map<Path, Candidate> candidates = new HashMap<>();
+        final Map<String, Optional<String>> formatterPatterns = new HashMap<>();
+        final Map<Candidate, SoftReference<JavaSourceFile>> deferredFormatterMigrations = new LinkedHashMap<>();
         final Set<Path> reported = new HashSet<>();
         /// Hibernate type aliases of Joda-Time user types, mapped to the user type.
         final Map<String, String> jodaTypeAliases = new HashMap<>();
@@ -473,6 +475,19 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                     }
 
                     @Override
+                    public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable variable, Integer p) {
+                        JavaType.Variable type = variable.getVariableType();
+                        if (JodaFormatterToJavaTime.isStaticFinalPattern(type)) {
+                            Expression initializer = variable.getInitializer();
+                            Object value = initializer instanceof J.Literal ? ((J.Literal) initializer).getValue() : null;
+                            Optional<String> pattern = value instanceof String ? Optional.of((String) value) : Optional.empty();
+                            acc.formatterPatterns.merge(JodaFormatterToJavaTime.patternKey(type), pattern,
+                                    (existing, found) -> existing.equals(found) ? existing : Optional.empty());
+                        }
+                        return variable;
+                    }
+
+                    @Override
                     public J.MethodDeclaration visitMethodDeclaration(J.MethodDeclaration method, Integer p) {
                         return method;
                     }
@@ -494,25 +509,48 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                 }
                 scanSharedSignatures(source, candidate, declaredTypes);
                 if (source instanceof J.CompilationUnit) {
-                    try {
-                        Tree migrated = migrate(source, ctx);
-                        new MigrationVerifier(candidate).visit(migrated, ctx);
-                        if (candidate.problems.isEmpty()) {
-                            candidate.scanned = new WeakReference<>(source);
-                            candidate.migrated = new SoftReference<>(migrated);
-                            if (new UsesType<>(THREETEN_EXTRA_TYPES, true).visit(migrated, ctx) != migrated) {
-                                candidate.threeTenExtraProject = source.getMarkers().findFirst(JavaProject.class).orElse(null);
-                                candidate.threeTenExtraSourceSet = source.getMarkers().findFirst(JavaSourceSet.class).map(JavaSourceSet::getName).orElse("main");
-                            }
-                        }
-                    } catch (Exception e) {
-                        candidate.problems.add("The migration failed: " + e.getMessage());
+                    if (JodaFormatterToJavaTime.mayUseExternalPattern(source, declaredTypes)) {
+                        acc.deferredFormatterMigrations.put(candidate, new SoftReference<>(source));
+                    } else {
+                        checkMigration(source, candidate, acc, ctx);
                     }
                 }
                 acc.candidates.put(path, candidate);
                 return tree;
             }
         };
+    }
+
+    @Override
+    public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
+        acc.deferredFormatterMigrations.forEach((candidate, deferred) -> {
+            JavaSourceFile source = deferred.get();
+            if (source != null) {
+                checkMigration(source, candidate, acc, ctx);
+            } else {
+                candidate.problems.add("The formatter pattern could not be verified after scanning its declaration");
+            }
+        });
+        acc.deferredFormatterMigrations.clear();
+        acc.blocked = null;
+        return emptyList();
+    }
+
+    private static void checkMigration(JavaSourceFile source, Candidate candidate, Accumulator acc, ExecutionContext ctx) {
+        try {
+            Tree migrated = migrate(source, acc, ctx);
+            new MigrationVerifier(candidate).visit(migrated, ctx);
+            if (candidate.problems.isEmpty()) {
+                candidate.scanned = new WeakReference<>(source);
+                candidate.migrated = new SoftReference<>(migrated);
+                if (new UsesType<>(THREETEN_EXTRA_TYPES, true).visit(migrated, ctx) != migrated) {
+                    candidate.threeTenExtraProject = source.getMarkers().findFirst(JavaProject.class).orElse(null);
+                    candidate.threeTenExtraSourceSet = source.getMarkers().findFirst(JavaSourceSet.class).map(JavaSourceSet::getName).orElse("main");
+                }
+            }
+        } catch (Exception e) {
+            candidate.problems.add("The migration failed: " + e.getMessage());
+        }
     }
 
     @Override
@@ -546,7 +584,7 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                 if (reasons == null) {
                     Tree migrated = candidate.migrated == null || candidate.scanned == null || candidate.scanned.get() != tree ?
                             null : candidate.migrated.get();
-                    return migrated != null ? migrated : migrate(tree, ctx);
+                    return migrated != null ? migrated : migrate(tree, acc, ctx);
                 }
                 if (acc.reported.add(path)) {
                     for (String reason : reasons) {
@@ -573,10 +611,14 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                 null, null, false, null, null, singletonList(JRightPadded.build(anImport)), emptyList(), Space.EMPTY);
     }
 
-    private static Tree migrate(Tree tree, ExecutionContext ctx) {
+    private static Tree migrate(Tree tree, Accumulator acc, ExecutionContext ctx) {
         Tree migrated = tree;
         for (Recipe recipe : CALL_MIGRATION) {
-            migrated = recipe.getVisitor().visit(migrated, ctx);
+            TreeVisitor<?, ExecutionContext> visitor = recipe instanceof JodaFormatterToJavaTime ?
+                    ((JodaFormatterToJavaTime) recipe).getVisitor(variable -> acc.formatterPatterns
+                            .getOrDefault(JodaFormatterToJavaTime.patternKey(variable), Optional.empty()).orElse(null)) :
+                    recipe.getVisitor();
+            migrated = visitor.visit(migrated, ctx);
         }
         // a call rewritten above leaves its static import behind, which ChangeType would point at a missing member
         migrated = new JavaIsoVisitor<ExecutionContext>() {

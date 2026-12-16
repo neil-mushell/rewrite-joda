@@ -219,13 +219,16 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
             """
               import java.time.ZonedDateTime;
               import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
 
               class A {
                   static final String DAY = "yyyy-MM-dd";
                   static final String YEAR_OF_ERA = "YYYY-MM-dd";
 
                   String displayDay(ZonedDateTime date) {
-                      return date.format(DateTimeFormatter.ofPattern(DAY));
+                      return date.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd").toFormatter());
                   }
 
                   String displayYearOfEra(ZonedDateTime date) {
@@ -366,6 +369,156 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               class A {
                   DateTimeFormatter formatter(String pattern) {
                       return DateTimeFormat.forPattern(pattern);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migratePatternDeclaredInAnotherFile() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.format.DateTimeFormat;
+              import org.joda.time.format.DateTimeFormatter;
+
+              class Formatters {
+                  DateTimeFormatter formatter() {
+                      return DateTimeFormat.forPattern(Patterns.DATE);
+                  }
+              }
+              """,
+            """
+              import java.time.format.DateTimeFormatter;
+
+              class Formatters {
+                  DateTimeFormatter formatter() {
+                      return DateTimeFormatter.ofPattern("yyyy-MM-dd");
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              class Patterns {
+                  static final String DATE = "YYYY-MM-dd";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateAnUnmodifiedPrivateFieldInALaterStaticInitializer() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.format.DateTimeFormat;
+              import org.joda.time.format.DateTimeFormatter;
+
+              class A {
+                  private static String pattern = "yyyy-MM-dd";
+                  private static final DateTimeFormatter FORMAT = DateTimeFormat.forPattern(pattern);
+              }
+              """,
+            """
+              import java.time.format.DateTimeFormatter;
+
+              class A {
+                  private static String pattern = "yyyy-MM-dd";
+                  private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern(pattern);
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeEarlierStaticReadOfAnUninitializedField() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.format.DateTimeFormat;
+              import org.joda.time.format.DateTimeFormatter;
+
+              class A {
+                  private static final DateTimeFormatter FORMAT = DateTimeFormat.forPattern(A.pattern);
+                  private static String pattern = "yyyy-MM-dd";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateKnownPatternWithLocale() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Locale;
+              import org.joda.time.DateTime;
+
+              class A {
+                  static final String PATTERN = "MMM d";
+                  String print(DateTime value) {
+                      return value.toString(PATTERN, Locale.US);
+                  }
+
+                  String localized(DateTime value, Locale locale) {
+                      return value.toString(PATTERN, locale);
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.time.format.DateTimeFormatter;
+              import java.util.Locale;
+              import java.util.Optional;
+
+              class A {
+                  static final String PATTERN = "MMM d";
+                  String print(ZonedDateTime value) {
+                      return value.format(DateTimeFormatter.ofPattern(PATTERN, Locale.US));
+                  }
+
+                  String localized(ZonedDateTime value, Locale locale) {
+                      return value.format(DateTimeFormatter.ofPattern(PATTERN, Optional.ofNullable(locale).orElseGet(Locale::getDefault)));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void preserveDefaultIsoFormattingForNullPattern() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTime;
+
+              class A {
+                  String print(DateTime value) {
+                      return value.toString((String) null);
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+
+              class A {
+                  String print(ZonedDateTime value) {
+                      return value.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss.SSS").appendOffset("+HH:MM:ss", "Z").toFormatter());
                   }
               }
               """

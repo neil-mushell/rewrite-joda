@@ -26,17 +26,20 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.ShortenFullyQualifiedTypeReferences;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.concurrent.atomic.AtomicReference;
 
 @Value
@@ -100,6 +103,10 @@ public class JodaFormatterToJavaTime extends Recipe {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
+        return getVisitor(variable -> null);
+    }
+
+    TreeVisitor<?, ExecutionContext> getVisitor(Function<JavaType.Variable, @Nullable String> externalPatterns) {
         return Preconditions.check(new UsesType<>("org.joda.time..*", true), new JavaVisitor<ExecutionContext>() {
             @Override
             public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
@@ -191,31 +198,72 @@ public class JodaFormatterToJavaTime extends Recipe {
                     String receiverType = javaType(m.getSelect());
                     boolean withLocale = m.getArguments().size() == 2;
                     Expression pattern = m.getArguments().get(0);
-                    String original = withLocale && !(pattern instanceof J.Literal) ? null : knownPattern(pattern);
-                    String translated = original == null ? null : translatePattern(original);
+                    if (!withLocale && receiverType != null && isNullLiteral(pattern)) {
+                        return formatDefault(m, receiverType);
+                    }
+                    String original = knownPattern(pattern);
+                    String translated = original == null ? null : translatePattern(original, true);
                     if (receiverType == null || translated == null) {
                         return m;
                     }
                     boolean retainPattern = !(pattern instanceof J.Literal) && translated.equals(original);
-                    String receiver = "java.time.Instant".equals(receiverType) ?
-                            "#{any(java.time.Instant)}.atZone(ZoneOffset.UTC)" : "#{any(" + receiverType + ")}";
-                    maybeAddImport("java.time.format.DateTimeFormatter");
-                    maybeAddImport("java.time.ZoneOffset");
-                    JavaTemplate template = JavaTemplate.builder(receiver + ".format(DateTimeFormatter.ofPattern(" + patternArgument(translated, retainPattern) +
-                                    (withLocale ? ", #{any(java.util.Locale)}))" : "))"))
-                            .imports("java.time.format.DateTimeFormatter", "java.time.ZoneOffset").build();
-                    if (retainPattern) {
-                        return template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), pattern);
+                    String locale = null;
+                    if (withLocale) {
+                        locale = isLocaleConstant(m.getArguments().get(1)) ? "#{any(java.util.Locale)}" :
+                                "java.util.Optional.ofNullable(#{any(java.util.Locale)}).orElseGet(java.util.Locale::getDefault)";
                     }
-                    return withLocale ?
-                            template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), m.getArguments().get(1)) :
-                            template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect());
+                    String formatter = printFormatter(translated, retainPattern, locale);
+                    if (formatter == null) {
+                        return m;
+                    }
+                    String receiver = "java.time.Instant".equals(receiverType) ?
+                            "#{any(java.time.Instant)}.atZone(java.time.ZoneOffset.UTC)" : "#{any(" + receiverType + ")}";
+                    JavaTemplate template = JavaTemplate.builder(receiver + ".format(" + formatter + ")").build();
+                    J rewritten;
+                    if (retainPattern) {
+                        rewritten = withLocale ?
+                                template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), pattern, m.getArguments().get(1)) :
+                                template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), pattern);
+                    } else {
+                        rewritten = withLocale ?
+                                template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), m.getArguments().get(1)) :
+                                template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect());
+                    }
+                    doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                    return rewritten;
                 }
                 if (PARTIAL_TO_STRING_FORMATTER.matches(method) && javaType(m.getSelect()) != null) {
                     return JavaTemplate.apply("#{any(" + javaType(m.getSelect()) + ")}.format(#{any(java.time.format.DateTimeFormatter)})",
                             getCursor(), m.getCoordinates().replace(), m.getSelect(), m.getArguments().get(0));
                 }
                 return m;
+            }
+
+            private J formatDefault(J.MethodInvocation method, String receiverType) {
+                String prefix = "new java.time.format.DateTimeFormatterBuilder()";
+                String date = ".appendValue(java.time.temporal.ChronoField.YEAR, 4, 9, java.time.format.SignStyle.NORMAL)";
+                String formatter;
+                switch (receiverType) {
+                    case "java.time.ZonedDateTime":
+                        formatter = prefix + date + ".appendPattern(\"-MM-dd'T'HH:mm:ss.SSS\").appendOffset(\"+HH:MM:ss\", \"Z\")";
+                        break;
+                    case "java.time.LocalDateTime":
+                        formatter = prefix + date + ".appendPattern(\"-MM-dd'T'HH:mm:ss.SSS\")";
+                        break;
+                    case "java.time.LocalDate":
+                        formatter = prefix + date + ".appendPattern(\"-MM-dd\")";
+                        break;
+                    case "java.time.LocalTime":
+                        formatter = prefix + ".appendPattern(\"HH:mm:ss.SSS\")";
+                        break;
+                    default:
+                        return method;
+                }
+                J rewritten = JavaTemplate.builder("#{any(" + receiverType + ")}.format(" + formatter + ".toFormatter())")
+                        .build()
+                        .apply(getCursor(), method.getCoordinates().replace(), method.getSelect());
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                return rewritten;
             }
 
             /// Joda-Time fills in the fields that the text does not have: the zone of the formatter or the default zone,
@@ -317,7 +365,9 @@ public class JodaFormatterToJavaTime extends Recipe {
                             return null;
                         }
                     }
-                    return knownPattern(stableInitializer(variable), resolving);
+                    Expression local = stableInitializer(variable);
+                    return local == null ? isStaticFinalPattern(variable) ? externalPatterns.apply(variable) : null :
+                            knownPattern(local, resolving);
                 } finally {
                     resolving.remove(variable);
                 }
@@ -325,18 +375,28 @@ public class JodaFormatterToJavaTime extends Recipe {
 
             private @Nullable Expression stableInitializer(JavaType.Variable variable) {
                 J.CompilationUnit cu = getCursor().firstEnclosing(J.CompilationUnit.class);
-                if (cu == null || !variable.hasFlags(Flag.Final) && !(variable.getOwner() instanceof JavaType.Method)) {
+                boolean privateStatic = variable.hasFlags(Flag.Private, Flag.Static);
+                boolean requiresEarlierInitializer = privateStatic && !variable.hasFlags(Flag.Final);
+                J.VariableDeclarations.NamedVariable enclosing = getCursor().firstEnclosing(J.VariableDeclarations.NamedVariable.class);
+                JavaType.Variable consumer = enclosing == null ? null : enclosing.getVariableType();
+                if (cu == null || !privateStatic && !variable.hasFlags(Flag.Final) && !(variable.getOwner() instanceof JavaType.Method) ||
+                        requiresEarlierInitializer && (consumer == null || !consumer.hasFlags(Flag.Static) ||
+                                !TypeUtils.isOfType(variable.getOwner(), consumer.getOwner()))) {
                     return null;
                 }
                 AtomicReference<@Nullable Expression> found = new AtomicReference<>();
                 int[] declarations = {0};
                 boolean[] written = {false};
+                boolean[] initializedBeforeUse = {false};
                 new JavaIsoVisitor<Integer>() {
                     @Override
                     public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable v, Integer p) {
                         if (variable.equals(v.getVariableType())) {
                             declarations[0]++;
                             found.set(v.getInitializer());
+                        }
+                        if (requiresEarlierInitializer && v == enclosing) {
+                            initializedBeforeUse[0] = declarations[0] == 1;
                         }
                         return super.visitVariable(v, p);
                     }
@@ -353,7 +413,18 @@ public class JodaFormatterToJavaTime extends Recipe {
                         return super.visitAssignmentOperation(assignment, p);
                     }
                 }.visit(cu, 0);
-                return declarations[0] == 1 && !written[0] ? found.get() : null;
+                return declarations[0] == 1 && !written[0] && (!requiresEarlierInitializer || initializedBeforeUse[0]) ?
+                        found.get() : null;
+            }
+
+            private boolean isNullLiteral(Expression expression) {
+                if (expression instanceof J.Parentheses && ((J.Parentheses<?>) expression).getTree() instanceof Expression) {
+                    return isNullLiteral((Expression) ((J.Parentheses<?>) expression).getTree());
+                }
+                if (expression instanceof J.TypeCast) {
+                    return isNullLiteral(((J.TypeCast) expression).getExpression());
+                }
+                return expression instanceof J.Literal && ((J.Literal) expression).getValue() == null;
             }
 
             private JavaType.@Nullable Variable variable(@Nullable Expression expression) {
@@ -391,6 +462,38 @@ public class JodaFormatterToJavaTime extends Recipe {
         });
     }
 
+    static boolean isStaticFinalPattern(JavaType.@Nullable Variable variable) {
+        return variable != null && variable.hasFlags(Flag.Static, Flag.Final) &&
+                variable.getOwner() instanceof JavaType.FullyQualified && TypeUtils.isString(variable.getType());
+    }
+
+    static String patternKey(JavaType.Variable variable) {
+        return ((JavaType.FullyQualified) variable.getOwner()).getFullyQualifiedName() + "#" + variable.getName();
+    }
+
+    static boolean mayUseExternalPattern(JavaSourceFile source, Set<String> declaredTypes) {
+        if (!source.getTypesInUse().hasMethodUse(FOR_PATTERN) &&
+                !source.getTypesInUse().hasMethodUse(TO_STRING_PATTERN) &&
+                !source.getTypesInUse().hasMethodUse(TO_STRING_PATTERN_LOCALE)) {
+            return false;
+        }
+        for (JavaType.Variable variable : source.getTypesInUse().getVariables()) {
+            if (isStaticFinalPattern(variable) &&
+                    !declaredTypes.contains(((JavaType.FullyQualified) variable.getOwner()).getFullyQualifiedName())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean isLocaleConstant(Expression expression) {
+        JavaType.Variable variable = expression instanceof J.Identifier ? ((J.Identifier) expression).getFieldType() :
+                expression instanceof J.FieldAccess ? ((J.FieldAccess) expression).getName().getFieldType() : null;
+        return variable != null && variable.hasFlags(Flag.Static, Flag.Final) &&
+                TypeUtils.isOfClassType(variable.getOwner(), "java.util.Locale") &&
+                TypeUtils.isOfClassType(variable.getType(), "java.util.Locale");
+    }
+
     private static boolean isZonedDateTime(Expression expression) {
         return JodaTimeTypes.isDateTime(expression.getType());
     }
@@ -422,6 +525,10 @@ public class JodaFormatterToJavaTime extends Recipe {
     /// Translates a Joda-Time pattern to one that means the same to `java.time`, or returns `null` when it can not
     /// be expressed exactly, such as the week-based fields whose `java.time` letters depend on the locale.
     static @Nullable String translatePattern(String pattern) {
+        return translatePattern(pattern, false);
+    }
+
+    private static @Nullable String translatePattern(String pattern, boolean forPrinting) {
         StringBuilder translated = new StringBuilder();
         int i = 0;
         while (i < pattern.length()) {
@@ -441,7 +548,7 @@ public class JodaFormatterToJavaTime extends Recipe {
                 while (end < pattern.length() && pattern.charAt(end) == c) {
                     end++;
                 }
-                String letters = translateLetters(c, end - i);
+                String letters = forPrinting && c == 'y' ? repeat('u', end - i) : translateLetters(c, end - i);
                 if (letters == null) {
                     return null;
                 }
@@ -454,6 +561,46 @@ public class JodaFormatterToJavaTime extends Recipe {
             }
         }
         return translated.toString();
+    }
+
+    private static @Nullable String printFormatter(String pattern, boolean retainPattern, @Nullable String locale) {
+        if (!hasLetter(pattern, "u")) {
+            return "java.time.format.DateTimeFormatter.ofPattern(" + patternArgument(pattern, retainPattern) +
+                    (locale == null ? "" : ", " + locale) + ")";
+        }
+        StringBuilder formatter = new StringBuilder("new java.time.format.DateTimeFormatterBuilder()");
+        boolean quoted = false;
+        int segment = 0;
+        for (int i = 0; i < pattern.length(); i++) {
+            char letter = pattern.charAt(i);
+            if (letter == '\'') {
+                quoted = !quoted;
+            } else if (!quoted && letter == 'u') {
+                int end = i + 1;
+                while (end < pattern.length() && pattern.charAt(end) == 'u') {
+                    end++;
+                }
+                int width = end - i;
+                if (width > 19) {
+                    return null;
+                }
+                if (width != 2) {
+                    appendPattern(formatter, pattern.substring(segment, i));
+                    formatter.append(".appendValue(java.time.temporal.ChronoField.YEAR, ").append(width)
+                            .append(", ").append(Math.max(width, 9)).append(", java.time.format.SignStyle.NORMAL)");
+                    segment = end;
+                }
+                i = end - 1;
+            }
+        }
+        appendPattern(formatter, pattern.substring(segment));
+        return formatter.append(".toFormatter(").append(locale == null ? "" : locale).append(")").toString();
+    }
+
+    private static void appendPattern(StringBuilder formatter, String pattern) {
+        if (!pattern.isEmpty()) {
+            formatter.append(".appendPattern(").append(patternArgument(pattern, false)).append(')');
+        }
     }
 
     private static @Nullable String translateLetters(char letter, int count) {
