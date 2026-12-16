@@ -27,10 +27,7 @@ import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
-import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
-
-import java.time.DayOfWeek;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -156,33 +153,6 @@ public class JodaLocalDateToJavaTime extends Recipe {
                     return JavaTemplate.apply("#{any(java.time.LocalDate)}.getDayOfWeek().getValue()", getCursor(), m.getCoordinates().replace(), m.getSelect());
                 }
                 if (WITH_DAY_OF_WEEK.matches(method)) {
-                    Expression day = method.getArguments().get(0);
-                    J.Identifier name = null;
-                    if (day instanceof J.Identifier) {
-                        name = (J.Identifier) day;
-                    } else if (day instanceof J.FieldAccess) {
-                        J.FieldAccess access = (J.FieldAccess) day;
-                        Expression qualifier = access.getTarget();
-                        J.Identifier typeName = qualifier instanceof J.Identifier ? (J.Identifier) qualifier :
-                                qualifier instanceof J.FieldAccess ? ((J.FieldAccess) qualifier).getName() : null;
-                        if (typeName != null && typeName.getFieldType() == null &&
-                                TypeUtils.isOfClassType(qualifier.getType(), "org.joda.time.DateTimeConstants")) {
-                            name = access.getName();
-                        }
-                    }
-                    JavaType.Variable field = name == null ? null : name.getFieldType();
-                    if (field != null && TypeUtils.isOfClassType(field.getOwner(), "org.joda.time.DateTimeConstants")) {
-                        for (DayOfWeek weekday : DayOfWeek.values()) {
-                            if (weekday.name().equals(field.getName())) {
-                                maybeRemoveImport("org.joda.time.DateTimeConstants");
-                                maybeRemoveImport("org.joda.time.DateTimeConstants." + weekday.name());
-                                maybeAddImport("java.time.DayOfWeek");
-                                return JavaTemplate.builder("#{any(java.time.LocalDate)}.with(DayOfWeek." + weekday.name() + ")")
-                                        .imports("java.time.DayOfWeek").build()
-                                        .apply(getCursor(), m.getCoordinates().replace(), m.getSelect());
-                            }
-                        }
-                    }
                     maybeAddImport("java.time.temporal.ChronoField");
                     return JavaTemplate.builder("#{any(java.time.LocalDate)}.with(ChronoField.DAY_OF_WEEK, #{any(int)})")
                             .imports("java.time.temporal.ChronoField").build()
