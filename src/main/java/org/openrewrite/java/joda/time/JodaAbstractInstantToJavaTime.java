@@ -31,6 +31,7 @@ import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.ArrayDeque;
@@ -133,8 +134,16 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                         // compare evaluates both arguments before converting either operand to epoch milliseconds.
                         maybeAddImport("java.time.Instant");
                         maybeAddImport("java.util.Comparator");
-                        return JavaTemplate.builder("(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli))" +
-                                        ".compare(" + receiver + ", " + argument + ")" + comparison + "0)")
+                        String compare = "Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli))" +
+                                ".compare(" + receiver + ", " + argument + ")";
+                        Object parent = getCursor().getParentTreeCursor().getValue();
+                        String code = "(" + compare + comparison + "0)";
+                        if (parent instanceof J.Lambda || parent instanceof J.ForLoop.Control ||
+                                parent instanceof Statement && !(parent instanceof Expression) && !(parent instanceof J.Return)) {
+                            int sign = IS_AFTER_INSTANT.matches(method) ? 1 : IS_BEFORE_INSTANT.matches(method) ? -1 : 0;
+                            code = "java.lang.Integer.valueOf(java.lang.Integer.signum(" + compare + ")).equals(" + sign + ")";
+                        }
+                        return JavaTemplate.builder(code)
                                 .imports("java.time.Instant", "java.util.Comparator")
                                 .build()
                                 .apply(getCursor(), m.getCoordinates().replace(), select, m.getArguments().get(0));
@@ -147,7 +156,12 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     return replace(m, receiver + ".isBefore(" + (isInstant ? "Instant" : "ZonedDateTime") + ".now())", select);
                 }
                 if (IS_EQUAL_NOW.matches(method)) {
-                    return replace(m, "(" + instant + ".toEpochMilli() == System.currentTimeMillis())", select);
+                    maybeAddImport("java.time.Instant");
+                    maybeAddImport("java.time.temporal.ChronoUnit");
+                    return JavaTemplate.builder(instant + ".truncatedTo(ChronoUnit.MILLIS).equals(Instant.ofEpochMilli(System.currentTimeMillis()))")
+                            .imports("java.time.Instant", "java.time.temporal.ChronoUnit")
+                            .build()
+                            .apply(getCursor(), m.getCoordinates().replace(), select);
                 }
                 if (TO_DATE.matches(method)) {
                     return replace(m, "Date.from(" + instant + ")", select);

@@ -162,11 +162,63 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               }
               """,
             """
+              import java.time.Instant;
               import java.time.ZonedDateTime;
+              import java.time.temporal.ChronoUnit;
 
               class A {
                   boolean isNotNow(ZonedDateTime date) {
-                      return !(date.toInstant().toEpochMilli() == System.currentTimeMillis());
+                      return !date.toInstant().truncatedTo(ChronoUnit.MILLIS).equals(Instant.ofEpochMilli(System.currentTimeMillis()));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateComparisonsWhoseResultsAreDiscarded() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.function.Consumer;
+              import org.joda.time.DateTime;
+
+              class A {
+                  void comparisons(DateTime date) {
+                      date.isEqualNow();
+                      date.isAfter(date.toInstant());
+                  }
+
+                  Consumer<DateTime> equality() {
+                      return date -> date.isEqualNow();
+                  }
+
+                  Consumer<DateTime> ordering() {
+                      return date -> date.isBefore(date.toInstant());
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.time.temporal.ChronoUnit;
+              import java.util.Comparator;
+              import java.util.function.Consumer;
+
+              class A {
+                  void comparisons(ZonedDateTime date) {
+                      date.toInstant().truncatedTo(ChronoUnit.MILLIS).equals(Instant.ofEpochMilli(System.currentTimeMillis()));
+                      java.lang.Integer.valueOf(java.lang.Integer.signum(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, date.toInstant()))).equals(1);
+                  }
+
+                  Consumer<ZonedDateTime> equality() {
+                      return date -> date.toInstant().truncatedTo(ChronoUnit.MILLIS).equals(Instant.ofEpochMilli(System.currentTimeMillis()));
+                  }
+
+                  Consumer<ZonedDateTime> ordering() {
+                      return date -> java.lang.Integer.valueOf(java.lang.Integer.signum(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, date.toInstant()))).equals(-1);
                   }
               }
               """
