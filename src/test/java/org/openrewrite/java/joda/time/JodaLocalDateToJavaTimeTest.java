@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java.joda.time;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -158,58 +159,6 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotChangeEvaluatedWeekdayQualifier() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import org.joda.time.DateTimeConstants;
-              import org.joda.time.LocalDate;
-
-              class A {
-                  static <T> T evaluated(T value) {
-                      System.out.println("evaluated");
-                      return value;
-                  }
-
-                  LocalDate next(LocalDate date) {
-                      return date.withDayOfWeek(A.<DateTimeConstants>evaluated(null).MONDAY);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeNamedWeekdayUsedInSwitch() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import org.joda.time.DateTimeConstants;
-              import org.joda.time.LocalDate;
-
-              class A {
-                  LocalDate start(LocalDate date) {
-                      return date.withDayOfWeek(DateTimeConstants.MONDAY);
-                  }
-
-                  boolean isMonday(int weekday) {
-                      switch (weekday) {
-                          case DateTimeConstants.MONDAY:
-                              return true;
-                          default:
-                              return false;
-                      }
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void keepUnrelatedWithDayOfWeekMethod() {
         rewriteRun(
           //language=java
@@ -282,5 +231,66 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Nested
+    class NoChange implements RewriteTest {
+
+        @Override
+        public void defaults(RecipeSpec spec) {
+            JodaLocalDateToJavaTimeTest.this.defaults(spec);
+        }
+
+        @Test
+        void doNotChangeEvaluatedWeekdayQualifier() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTimeConstants;
+                  import org.joda.time.LocalDate;
+
+                  class A {
+                      static <T> T evaluated(T value) {
+                          System.out.println("evaluated");
+                          return value;
+                      }
+
+                      LocalDate next(LocalDate date) {
+                          return date.withDayOfWeek(A.<DateTimeConstants>evaluated(null).MONDAY);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeNamedWeekdayUsedInSwitch() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTimeConstants;
+                  import org.joda.time.LocalDate;
+
+                  class A {
+                      LocalDate start(LocalDate date) {
+                          return date.withDayOfWeek(DateTimeConstants.MONDAY);
+                      }
+
+                      boolean isMonday(int weekday) {
+                          switch (weekday) {
+                              case DateTimeConstants.MONDAY:
+                                  return true;
+                              default:
+                                  return false;
+                          }
+                      }
+                  }
+                  """
+              )
+            );
+        }
     }
 }

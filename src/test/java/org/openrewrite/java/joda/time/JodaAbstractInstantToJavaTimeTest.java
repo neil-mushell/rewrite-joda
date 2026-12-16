@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java.joda.time;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -99,32 +100,6 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
                       ZonedDateTime.now().toInstant();
                       ZonedDateTime.now().toString();
                       ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"));
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotMigrateReadableInstantThatReceivesAnInstant() {
-        // `ReadableInstant` becomes `ZonedDateTime`, like the `DateTime` values that usually flow through it
-        // language=java
-        rewriteRun(
-          // ChangeType renames the types in a call's Joda-Time method but keeps the method, such as plusDays(int)
-          spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder()
-            .parserTypedTrees(ParserTypes.Erasure).build()),
-          java(
-            """
-              import org.joda.time.Instant;
-              import org.joda.time.ReadableInstant;
-
-              class A {
-                  public void foo(ReadableInstant ri) {
-                      ri.toString();
-                  }
-                  public void bar() {
-                      foo(new Instant());
                   }
               }
               """
@@ -332,22 +307,57 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
         );
     }
 
-    @Test
-    void doNotChangeBoundDateTimeGetMillisReference() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import java.util.function.LongSupplier;
-              import org.joda.time.DateTime;
+    @Nested
+    class NoChange implements RewriteTest {
 
-              class A {
-                  LongSupplier epoch(DateTime dateTime) {
-                      return dateTime::getMillis;
+        @Override
+        public void defaults(RecipeSpec spec) {
+            JodaAbstractInstantToJavaTimeTest.this.defaults(spec);
+        }
+
+        @Test
+        void doNotMigrateReadableInstantThatReceivesAnInstant() {
+            // `ReadableInstant` becomes `ZonedDateTime`, like the `DateTime` values that usually flow through it
+            // language=java
+            rewriteRun(
+              // ChangeType renames the types in a call's Joda-Time method but keeps the method, such as plusDays(int)
+              spec -> spec.recipeQualityValidation(RecipeQualityValidation.builder()
+                .parserTypedTrees(ParserTypes.Erasure).build()),
+              java(
+                """
+                  import org.joda.time.Instant;
+                  import org.joda.time.ReadableInstant;
+
+                  class A {
+                      public void foo(ReadableInstant ri) {
+                          ri.toString();
+                      }
+                      public void bar() {
+                          foo(new Instant());
+                      }
                   }
-              }
-              """
-          )
-        );
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeBoundDateTimeGetMillisReference() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import java.util.function.LongSupplier;
+                  import org.joda.time.DateTime;
+
+                  class A {
+                      LongSupplier epoch(DateTime dateTime) {
+                          return dateTime::getMillis;
+                      }
+                  }
+                  """
+              )
+            );
+        }
     }
 }
