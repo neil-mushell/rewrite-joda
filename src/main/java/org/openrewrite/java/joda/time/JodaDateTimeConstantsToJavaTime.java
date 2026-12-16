@@ -42,8 +42,10 @@ public class JodaDateTimeConstantsToJavaTime extends Recipe {
                          "as in `date.with(ChronoField.DAY_OF_WEEK, DateTimeConstants.MONDAY)` and `date.getDayOfWeek().getValue() == DateTimeConstants.SATURDAY`.";
 
     private static final String DATE_TIME_CONSTANTS = "org.joda.time.DateTimeConstants";
+    private static final String CHRONO_FIELD = "java.time.temporal.ChronoField";
     private static final MethodMatcher WITH_FIELD = new MethodMatcher("java.time.temporal.Temporal with(java.time.temporal.TemporalField, long)", true);
     private static final MethodMatcher DAY_OF_WEEK_VALUE = new MethodMatcher("java.time.DayOfWeek getValue()");
+    private static final MethodMatcher GET_DAY_OF_WEEK = new MethodMatcher("java.time.* getDayOfWeek()");
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
@@ -58,7 +60,7 @@ public class JodaDateTimeConstantsToJavaTime extends Recipe {
                 if (weekday == null) {
                     return m;
                 }
-                maybeRemoveImport("java.time.temporal.ChronoField");
+                maybeRemoveImport(CHRONO_FIELD);
                 return replace(m, "#{any(" + m.getMethodType().getDeclaringType().getFullyQualifiedName() + ")}.with(DayOfWeek." + weekday + ")", weekday, m.getSelect());
             }
 
@@ -74,8 +76,12 @@ public class JodaDateTimeConstantsToJavaTime extends Recipe {
                 if (!DAY_OF_WEEK_VALUE.matches(value) || weekday == null) {
                     return b;
                 }
+                Expression dayOfWeek = ((J.MethodInvocation) value).getSelect();
+                if (dayOfWeek == null || !GET_DAY_OF_WEEK.matches(dayOfWeek)) {
+                    return b;
+                }
                 String operator = b.getOperator() == J.Binary.Type.Equal ? " == " : " != ";
-                return replace(b, "#{any(java.time.DayOfWeek)}" + operator + "DayOfWeek." + weekday, weekday, ((J.MethodInvocation) value).getSelect());
+                return replace(b, "#{any(java.time.DayOfWeek)}" + operator + "DayOfWeek." + weekday, weekday, dayOfWeek);
             }
 
             private J replace(Expression expression, String code, String weekday, Object... parameters) {
@@ -89,15 +95,24 @@ public class JodaDateTimeConstantsToJavaTime extends Recipe {
     }
 
     private static boolean isDayOfWeekField(Expression expression) {
-        JavaType.Variable field = expression instanceof J.FieldAccess ? ((J.FieldAccess) expression).getName().getFieldType() :
-                expression instanceof J.Identifier ? ((J.Identifier) expression).getFieldType() : null;
-        return field != null && "DAY_OF_WEEK".equals(field.getName()) &&
-               TypeUtils.isOfClassType(field.getOwner(), "java.time.temporal.ChronoField");
+        JavaType.Variable field = staticField(expression, CHRONO_FIELD);
+        return field != null && "DAY_OF_WEEK".equals(field.getName());
     }
 
-    /// The `DayOfWeek` constant name for a `DateTimeConstants` weekday, or `null` for any other expression,
-    /// including a constant read through an expression that would be evaluated.
     private static @Nullable String weekday(Expression expression) {
+        JavaType.Variable field = staticField(expression, DATE_TIME_CONSTANTS);
+        if (field != null) {
+            for (DayOfWeek weekday : DayOfWeek.values()) {
+                if (weekday.name().equals(field.getName())) {
+                    return weekday.name();
+                }
+            }
+        }
+        return null;
+    }
+
+    /// A static field reference whose qualifier, if present, names a type.
+    private static JavaType.@Nullable Variable staticField(Expression expression, String owner) {
         J.Identifier name = null;
         if (expression instanceof J.Identifier) {
             name = (J.Identifier) expression;
@@ -106,19 +121,11 @@ public class JodaDateTimeConstantsToJavaTime extends Recipe {
             Expression qualifier = access.getTarget();
             J.Identifier typeName = qualifier instanceof J.Identifier ? (J.Identifier) qualifier :
                     qualifier instanceof J.FieldAccess ? ((J.FieldAccess) qualifier).getName() : null;
-            if (typeName != null && typeName.getFieldType() == null && TypeUtils.isOfClassType(qualifier.getType(), DATE_TIME_CONSTANTS)) {
+            if (typeName != null && typeName.getFieldType() == null && TypeUtils.isOfClassType(qualifier.getType(), owner)) {
                 name = access.getName();
             }
         }
         JavaType.Variable field = name == null ? null : name.getFieldType();
-        if (field == null || !TypeUtils.isOfClassType(field.getOwner(), DATE_TIME_CONSTANTS)) {
-            return null;
-        }
-        for (DayOfWeek weekday : DayOfWeek.values()) {
-            if (weekday.name().equals(field.getName())) {
-                return weekday.name();
-            }
-        }
-        return null;
+        return field != null && TypeUtils.isOfClassType(field.getOwner(), owner) ? field : null;
     }
 }

@@ -105,6 +105,49 @@ class JodaDateTimeConstantsToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void doNotChangeEvaluatedChronoFieldQualifier() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.time.LocalDate;
+              import java.time.temporal.ChronoField;
+              import org.joda.time.DateTimeConstants;
+
+              class A {
+                  ChronoField field() {
+                      throw new IllegalStateException();
+                  }
+
+                  LocalDate start(LocalDate date) {
+                      return date.with(field().DAY_OF_WEEK, DateTimeConstants.MONDAY);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeComparisonWithNullableDayOfWeek() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.time.DayOfWeek;
+              import org.joda.time.DateTimeConstants;
+
+              class A {
+                  boolean isMonday(DayOfWeek day) {
+                      return day.getValue() == DateTimeConstants.MONDAY;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void doNotChangeOrderedWeekdayComparison() {
         rewriteRun(
           //language=java
