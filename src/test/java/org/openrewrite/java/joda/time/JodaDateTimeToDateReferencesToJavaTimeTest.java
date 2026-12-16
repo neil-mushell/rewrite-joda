@@ -16,6 +16,7 @@
 package org.openrewrite.java.joda.time;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
 import org.openrewrite.InMemoryExecutionContext;
@@ -23,6 +24,12 @@ import org.openrewrite.java.JavaParser;
 import org.openrewrite.test.RecipeSpec;
 import org.openrewrite.test.RewriteTest;
 
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.concurrent.TimeUnit;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.openrewrite.java.Assertions.java;
 
 @Execution(ExecutionMode.SAME_THREAD)
@@ -113,7 +120,7 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotChangeBoundDateTimeReferencePassedAsAnArgument() {
+    void migrateBoundDateTimeReferencePassedAsOnlyArgument() {
         rewriteRun(
           //language=java
           java(
@@ -131,7 +138,161 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
                       return supplier;
                   }
               }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Date;
+              import java.util.function.Supplier;
+
+              class A {
+                  Supplier<Date> supplier(ZonedDateTime date) {
+                      Instant capturedInstant = date.toInstant();
+                      return keep((java.util.function.Supplier<Date>) () -> Date.from(capturedInstant));
+                  }
+
+                  Supplier<Date> keep(Supplier<Date> supplier) {
+                      return supplier;
+                  }
+              }
               """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeBoundDateTimeReferenceAfterAnotherArgument() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Date;
+              import java.util.function.Supplier;
+              import org.joda.time.DateTime;
+
+              class A {
+                  Supplier<Date> supplier(DateTime date) {
+                      return keep(first(), date::toDate);
+                  }
+
+                  int first() {
+                      return 1;
+                  }
+
+                  Supplier<Date> keep(int first, Supplier<Date> supplier) {
+                      return supplier;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void preserveBoundArgumentBehaviorAtRuntime(@TempDir Path tempDir) {
+        String assertions = """
+
+                  public static void main(String[] args) {
+                      A a = new A();
+                      Supplier<Date> supplier = a.supplier(a.sample());
+                      if (a.receiverCalls != 1 || a.keepCalls != 1) {
+                          throw new AssertionError("The receiver and the enclosing call must run during supplier creation");
+                      }
+                      Date first = supplier.get();
+                      first.setTime(0);
+                      Date second = supplier.get();
+                      if (first == second || second.getTime() != -1L || a.receiverCalls != 1) {
+                          throw new AssertionError("Each invocation must return a fresh Date for the captured instant");
+                      }
+                      try {
+                          a.supplier(null);
+                          throw new AssertionError("A null receiver must fail during supplier creation");
+                      } catch (NullPointerException expected) {
+                          if (a.receiverCalls != 2 || a.keepCalls != 1) {
+                              throw new AssertionError("The enclosing call must not run after a null receiver");
+                          }
+                      }
+                  }
+              """.stripTrailing();
+        rewriteRun(
+          java(
+            //language=java
+            """
+              import java.util.Date;
+              import java.util.function.Supplier;
+              import org.joda.time.DateTime;
+
+              class A {
+                  int receiverCalls;
+                  int keepCalls;
+
+                  DateTime lookup(DateTime date) {
+                      receiverCalls++;
+                      return date;
+                  }
+
+                  DateTime sample() {
+                      return new DateTime(-1L);
+                  }
+
+                  Supplier<Date> supplier(DateTime date) {
+                      return keep(lookup(date)::toDate);
+                  }
+
+                  Supplier<Date> keep(Supplier<Date> supplier) {
+                      keepCalls++;
+                      return supplier;
+                  }
+              %s
+              }
+              """.formatted(assertions),
+            //language=java
+            """
+              import java.time.Instant;
+              import java.time.ZoneId;
+              import java.time.ZonedDateTime;
+              import java.util.Date;
+              import java.util.function.Supplier;
+
+              class A {
+                  int receiverCalls;
+                  int keepCalls;
+
+                  ZonedDateTime lookup(ZonedDateTime date) {
+                      receiverCalls++;
+                      return date;
+                  }
+
+                  ZonedDateTime sample() {
+                      return ZonedDateTime.ofInstant(Instant.ofEpochMilli(-1L), ZoneId.systemDefault());
+                  }
+
+                  Supplier<Date> supplier(ZonedDateTime date) {
+                      Instant capturedInstant = lookup(date).toInstant();
+                      return keep((java.util.function.Supplier<Date>) () -> Date.from(capturedInstant));
+                  }
+
+                  Supplier<Date> keep(Supplier<Date> supplier) {
+                      keepCalls++;
+                      return supplier;
+                  }
+              %s
+              }
+              """.formatted(assertions),
+            spec -> spec.afterRecipe(source -> {
+                Path file = Files.writeString(tempDir.resolve("A.java"), source.printAll());
+                Path output = tempDir.resolve("java.log");
+                Process java = new ProcessBuilder(Path.of(System.getProperty("java.home"), "bin", "java").toString(), file.toString())
+                  .redirectErrorStream(true)
+                  .redirectOutput(output.toFile())
+                  .start();
+                try {
+                    assertTrue(java.waitFor(30, TimeUnit.SECONDS), "The rewritten program did not finish");
+                    assertEquals(0, java.exitValue(), Files.readString(output));
+                } finally {
+                    java.destroyForcibly();
+                }
+            })
           )
         );
     }

@@ -39,7 +39,7 @@ import java.util.List;
 public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
     String displayName = "Migrate Joda-Time `toDate` method references to Java time";
 
-    String description = "Rewrites supported `DateTime::toDate` and bound `toDate` references using `Date.from`, preserving eager receiver evaluation for directly returned suppliers.";
+    String description = "Rewrites supported `DateTime::toDate` and bound `toDate` references using `Date.from`, preserving eager receiver evaluation when a supplier is returned or passed to an implicit receiver.";
 
     private static final MethodMatcher TO_DATE = new MethodMatcher("org.joda.time.base.AbstractInstant toDate()", true);
 
@@ -54,10 +54,15 @@ public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
                     return b;
                 }
                 J.Return returned = (J.Return) statements.get(statements.size() - 1);
-                if (!(returned.getExpression() instanceof J.MemberReference)) {
+                Expression result = returned.getExpression();
+                J.MethodInvocation call = result instanceof J.MethodInvocation ? (J.MethodInvocation) result : null;
+                if (call != null && call.getSelect() == null && call.getTypeParameters() == null && call.getArguments().size() == 1) {
+                    result = call.getArguments().get(0);
+                }
+                if (!(result instanceof J.MemberReference)) {
                     return b;
                 }
-                J.MemberReference reference = (J.MemberReference) returned.getExpression();
+                J.MemberReference reference = (J.MemberReference) result;
                 JavaType.Parameterized supplier = TypeUtils.asParameterized(reference.getType());
                 Expression receiver = reference.getContaining();
                 if (!TO_DATE.matches(reference.getMethodType()) ||
@@ -72,8 +77,12 @@ public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
                         VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
                 maybeAddImport("java.time.Instant");
                 maybeAddImport("java.util.Date");
+                String supplierExpression = "() -> Date.from(" + instant + ")";
+                if (call != null) {
+                    supplierExpression = call.getSimpleName() + "((java.util.function.Supplier<Date>) " + supplierExpression + ")";
+                }
                 return JavaTemplate.builder("Instant " + instant + " = #{any(java.time.ZonedDateTime)}.toInstant();\n" +
-                                "return () -> Date.from(" + instant + ");")
+                                "return " + supplierExpression + ";")
                         .contextSensitive()
                         .imports("java.time.Instant", "java.util.Date")
                         .build()
