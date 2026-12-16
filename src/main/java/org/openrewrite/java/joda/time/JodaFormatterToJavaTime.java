@@ -189,18 +189,27 @@ public class JodaFormatterToJavaTime extends Recipe {
 
                 if (TO_STRING_PATTERN.matches(method) || TO_STRING_PATTERN_LOCALE.matches(method)) {
                     String receiverType = javaType(m.getSelect());
-                    String translated = translatedLiteral(m.getArguments().get(0));
+                    boolean withLocale = m.getArguments().size() == 2;
+                    Expression pattern = m.getArguments().get(0);
+                    JavaType.Variable field = pattern instanceof J.Identifier ? ((J.Identifier) pattern).getFieldType() : null;
+                    Expression literal = !withLocale && field != null && field.getOwner() instanceof JavaType.FullyQualified ?
+                            constantInitializer(pattern) : pattern;
+                    String translated = translatedLiteral(literal);
                     if (receiverType == null || translated == null) {
                         return m;
                     }
-                    boolean withLocale = m.getArguments().size() == 2;
+                    boolean retainConstant = literal != pattern && translated.equals(((J.Literal) literal).getValue());
                     String receiver = "java.time.Instant".equals(receiverType) ?
                             "#{any(java.time.Instant)}.atZone(ZoneOffset.UTC)" : "#{any(" + receiverType + ")}";
                     maybeAddImport("java.time.format.DateTimeFormatter");
                     maybeAddImport("java.time.ZoneOffset");
-                    JavaTemplate template = JavaTemplate.builder(receiver + ".format(DateTimeFormatter.ofPattern(\"" + escape(translated) + "\"" +
+                    String javaPattern = retainConstant ? "#{any(java.lang.String)}" : "\"" + escape(translated) + "\"";
+                    JavaTemplate template = JavaTemplate.builder(receiver + ".format(DateTimeFormatter.ofPattern(" + javaPattern +
                                     (withLocale ? ", #{any(java.util.Locale)}))" : "))"))
                             .imports("java.time.format.DateTimeFormatter", "java.time.ZoneOffset").build();
+                    if (retainConstant) {
+                        return template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), pattern);
+                    }
                     return withLocale ?
                             template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), m.getArguments().get(1)) :
                             template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect());
@@ -281,7 +290,7 @@ public class JodaFormatterToJavaTime extends Recipe {
                 return initializer != null && hasZone(initializer);
             }
 
-            private @Nullable String translatedLiteral(Expression pattern) {
+            private @Nullable String translatedLiteral(@Nullable Expression pattern) {
                 if (pattern instanceof J.Literal && ((J.Literal) pattern).getValue() instanceof String) {
                     return translatePattern((String) ((J.Literal) pattern).getValue());
                 }
@@ -289,10 +298,14 @@ public class JodaFormatterToJavaTime extends Recipe {
             }
 
             private boolean isUnchangedConstant(Expression pattern) {
-                JavaType.Variable variable = pattern instanceof J.Identifier ? ((J.Identifier) pattern).getFieldType() : null;
-                Expression initializer = variable != null && variable.hasFlags(Flag.Final) ? initializer(pattern) : null;
+                Expression initializer = constantInitializer(pattern);
                 return initializer instanceof J.Literal &&
                        String.valueOf(((J.Literal) initializer).getValue()).equals(translatedLiteral(initializer));
+            }
+
+            private @Nullable Expression constantInitializer(Expression pattern) {
+                JavaType.Variable variable = pattern instanceof J.Identifier ? ((J.Identifier) pattern).getFieldType() : null;
+                return variable != null && variable.hasFlags(Flag.Final) ? initializer(pattern) : null;
             }
 
             private @Nullable Expression initializer(Expression expression) {

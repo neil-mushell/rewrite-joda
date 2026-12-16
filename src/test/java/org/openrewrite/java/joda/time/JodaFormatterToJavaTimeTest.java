@@ -196,6 +196,68 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void formatDateTimeWithConstantPatterns() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTime;
+
+              class A {
+                  static final String DAY = "yyyy-MM-dd";
+                  static final String YEAR_OF_ERA = "YYYY-MM-dd";
+
+                  String displayDay(DateTime date) {
+                      return date.toString(DAY);
+                  }
+
+                  String displayYearOfEra(DateTime date) {
+                      return date.toString(YEAR_OF_ERA);
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.time.format.DateTimeFormatter;
+
+              class A {
+                  static final String DAY = "yyyy-MM-dd";
+                  static final String YEAR_OF_ERA = "YYYY-MM-dd";
+
+                  String displayDay(ZonedDateTime date) {
+                      return date.format(DateTimeFormatter.ofPattern(DAY));
+                  }
+
+                  String displayYearOfEra(ZonedDateTime date) {
+                      return date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeFormattingWithMutablePattern() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTime;
+
+              class A {
+                  String pattern = "YYYY-MM-dd";
+
+                  String display(DateTime date) {
+                      return date.toString(pattern);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void translatePatternLetters() {
         assertThat(JodaFormatterToJavaTime.translatePattern("dd/MM/YYYY HH:mm:ss ZZ [ZZZ]")).isEqualTo("dd/MM/yyyy HH:mm:ss xxx '['VV']'");
         assertThat(JodaFormatterToJavaTime.translatePattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ")).isEqualTo("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
