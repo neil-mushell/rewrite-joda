@@ -38,6 +38,142 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
           .parser(JavaParser.fromJavaVersion().classpathFromResources(new InMemoryExecutionContext(), "joda-time-2", "threeten-extra-1"));
     }
 
+    @Test
+    void compareDateTimesAndInstantsByEpochMillis() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTime;
+              import org.joda.time.Instant;
+
+              class A {
+                  boolean compare(DateTime date, Instant instant) {
+                      return !date.isAfter(date.toInstant()) && instant.isBefore(DateTime.now())
+                          && date.isEqual(new Instant(0));
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+
+              class A {
+                  boolean compare(ZonedDateTime date, Instant instant) {
+                      return !(date.toInstant().toEpochMilli() > date.toInstant().toEpochMilli()) && (instant.toEpochMilli() < ZonedDateTime.now().toInstant().toEpochMilli())
+                          && (date.toInstant().toEpochMilli() == Instant.ofEpochMilli(0).toEpochMilli());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeMixedComparisonWithNullableArgument() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTime;
+              import org.joda.time.Instant;
+
+              class A {
+                  boolean compare(DateTime date, Instant instant) {
+                      return date.isBefore(instant);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void compareWithCurrentMillisecond() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTime;
+
+              class A {
+                  boolean isNotNow(DateTime date) {
+                      return !date.isEqualNow();
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+
+              class A {
+                  boolean isNotNow(ZonedDateTime date) {
+                      return !(date.toInstant().toEpochMilli() == System.currentTimeMillis());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateUnboundDateTimeReferences() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Date;
+              import java.util.List;
+              import org.joda.time.DateTime;
+
+              class A {
+                  boolean anyInFuture(List<DateTime> dates) {
+                      return dates.stream().anyMatch(DateTime::isAfterNow);
+                  }
+
+                  Date first(List<DateTime> dates) {
+                      return dates.stream().findFirst().map(DateTime::toDate).orElse(null);
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.util.Date;
+              import java.util.List;
+
+              class A {
+                  boolean anyInFuture(List<ZonedDateTime> dates) {
+                      return dates.stream().anyMatch((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli() > System.currentTimeMillis());
+                  }
+
+                  Date first(List<ZonedDateTime> dates) {
+                      return dates.stream().findFirst().map((ZonedDateTime dateTime) -> java.util.Date.from(dateTime.toInstant())).orElse(null);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeBoundDateTimeReferences() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Date;
+              import java.util.function.Supplier;
+              import org.joda.time.DateTime;
+
+              class A {
+                  Supplier<Date> supplier(DateTime date) {
+                      return date::toDate;
+                  }
+              }
+              """
+          )
+        );
+    }
+
     @DocumentExample
     @Test
     void migrateAbstractInstant() {
