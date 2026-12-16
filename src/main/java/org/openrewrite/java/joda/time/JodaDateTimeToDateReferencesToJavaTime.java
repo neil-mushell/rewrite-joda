@@ -81,18 +81,19 @@ public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
 
                 String instant = VariableNameUtils.generateVariableName("capturedInstant", updateCursor(b),
                         VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
-                maybeAddImport("java.time.Instant");
-                maybeAddImport("java.util.Date");
-                String supplierExpression = "() -> Date.from(" + instant + ")";
+                String supplierExpression = "() -> java.util.Date.from(" + instant + ")";
                 if (call != null) {
-                    supplierExpression = call.getSimpleName() + "((java.util.function.Supplier<Date>) " + supplierExpression + ")";
+                    supplierExpression = call.getSimpleName() + "((java.util.function.Supplier<java.util.Date>) " + supplierExpression + ")";
                 }
-                return JavaTemplate.builder("Instant " + instant + " = #{any(java.time.ZonedDateTime)}.toInstant();\n" +
+                J.Block rewritten = JavaTemplate.builder("java.time.Instant " + instant + " = #{any(java.time.ZonedDateTime)}.toInstant();\n" +
                                 "return " + supplierExpression + ";")
                         .contextSensitive()
-                        .imports("java.time.Instant", "java.util.Date")
                         .build()
                         .apply(updateCursor(b), returned.getCoordinates().replace(), receiver);
+                List<Statement> rewrittenStatements = rewritten.getStatements();
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewrittenStatements.get(statements.size() - 1)));
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewrittenStatements.get(statements.size())));
+                return rewritten;
             }
 
             @Override
@@ -131,19 +132,23 @@ public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
                 }
 
                 if (instant) {
-                    return JavaTemplate.builder("java.util.Date::from")
+                    J rewritten = JavaTemplate.builder("java.util.Date::from")
                             .bindType("java.util.function.Function<java.time.Instant, java.util.Date>")
                             .build()
                             .apply(updateCursor(m), m.getCoordinates().replace());
+                    doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                    return rewritten;
                 }
                 String date = VariableNameUtils.generateVariableName("dateTime", getCursor(),
                         VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
                 maybeAddImport("java.time.ZonedDateTime");
-                return JavaTemplate.builder("(ZonedDateTime " + date + ") -> java.util.Date.from(" + date + ".toInstant())")
+                J rewritten = JavaTemplate.builder("(ZonedDateTime " + date + ") -> java.util.Date.from(" + date + ".toInstant())")
                         .imports("java.time.ZonedDateTime")
                         .bindType("java.util.function.Function<java.time.ZonedDateTime, java.util.Date>")
                         .build()
                         .apply(updateCursor(m), m.getCoordinates().replace());
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                return rewritten;
             }
         });
     }

@@ -119,83 +119,6 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotChangeMixedComparisonWithNullableArgument() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import org.joda.time.DateTime;
-              import org.joda.time.Instant;
-
-              class A {
-                  boolean compare(DateTime date, Instant instant) {
-                      return date.isBefore(instant);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeSameTypeComparisonsWithNullableArguments() {
-        rewriteRun(
-          spec -> spec.dataTable(JodaTimeMigrationBlockers.Row.class, rows ->
-            assertThat(rows).extracting(JodaTimeMigrationBlockers.Row::getReason).containsExactlyInAnyOrder(
-              "Calls Joda-Time's `isAfter(ReadableInstant)` with an argument that may be null, which Joda-Time treats as the current instant",
-              "Calls Joda-Time's `isBefore(ReadableInstant)` with an argument that may be null, which Joda-Time treats as the current instant",
-              "Calls Joda-Time's `isEqual(ReadableInstant)` with an argument that may be null, which Joda-Time treats as the current instant")),
-          java(
-            //language=java
-            """
-              import org.joda.time.DateTime;
-              import org.joda.time.Instant;
-
-              class A {
-                  boolean compareDates(DateTime left, DateTime right) {
-                      return left.isAfter(right) || left.isEqual(null);
-                  }
-
-                  boolean compareInstants(Instant left, Instant right) {
-                      return left.isBefore((right));
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeComparisonReferencesWithNullableArguments() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import java.util.function.Predicate;
-              import org.joda.time.Instant;
-
-              class Bound {
-                  Predicate<Instant> before(Instant left) {
-                      return left::isBefore;
-                  }
-              }
-              """
-          ),
-          //language=java
-          java(
-            """
-              import java.util.function.BiPredicate;
-              import org.joda.time.DateTime;
-
-              class Unbound {
-                  BiPredicate<DateTime, DateTime> after = DateTime::isAfter;
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void migrateSameTypeComparisonWithRequiredArgument() {
         rewriteRun(
           //language=java
@@ -217,30 +140,6 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               class A {
                   boolean compare(Instant left, Instant right) {
                       return left.isBefore(Objects.requireNonNull(right)) || left.equals(Instant.ofEpochMilli(0));
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeComparisonUsingFixedJodaClock() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import org.joda.time.DateTime;
-              import org.joda.time.DateTimeUtils;
-
-              class A {
-                  boolean isNow(DateTime date) {
-                      DateTimeUtils.setCurrentMillisFixed(0L);
-                      try {
-                          return date.isEqualNow();
-                      } finally {
-                          DateTimeUtils.setCurrentMillisSystem();
-                      }
                   }
               }
               """
@@ -614,14 +513,114 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
 
     @Nested
     class NoChange implements RewriteTest {
-
         @Override
         public void defaults(RecipeSpec spec) {
             JodaAbstractInstantToJavaTimeTest.this.defaults(spec);
         }
 
         @Test
-        void doNotMigrateReadableInstantThatReceivesAnInstant() {
+        void mixedComparisonWithNullableArgument() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTime;
+                  import org.joda.time.Instant;
+
+                  class A {
+                      boolean compare(DateTime date, Instant instant) {
+                          return date.isBefore(instant);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void sameTypeComparisonsWithNullableArguments() {
+            rewriteRun(
+              spec -> spec.dataTable(JodaTimeMigrationBlockers.Row.class, rows ->
+                assertThat(rows).extracting(JodaTimeMigrationBlockers.Row::getReason).containsExactlyInAnyOrder(
+                  "Calls Joda-Time's `isAfter(ReadableInstant)` with an argument that may be null, which Joda-Time treats as the current instant",
+                  "Calls Joda-Time's `isBefore(ReadableInstant)` with an argument that may be null, which Joda-Time treats as the current instant",
+                  "Calls Joda-Time's `isEqual(ReadableInstant)` with an argument that may be null, which Joda-Time treats as the current instant")),
+              java(
+                //language=java
+                """
+                  import org.joda.time.DateTime;
+                  import org.joda.time.Instant;
+
+                  class A {
+                      boolean compareDates(DateTime left, DateTime right) {
+                          return left.isAfter(right) || left.isEqual(null);
+                      }
+
+                      boolean compareInstants(Instant left, Instant right) {
+                          return left.isBefore((right));
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void comparisonReferencesWithNullableArguments() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import java.util.function.Predicate;
+                  import org.joda.time.Instant;
+
+                  class Bound {
+                      Predicate<Instant> before(Instant left) {
+                          return left::isBefore;
+                      }
+                  }
+                  """
+              ),
+              //language=java
+              java(
+                """
+                  import java.util.function.BiPredicate;
+                  import org.joda.time.DateTime;
+
+                  class Unbound {
+                      BiPredicate<DateTime, DateTime> after = DateTime::isAfter;
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void comparisonUsingFixedJodaClock() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTime;
+                  import org.joda.time.DateTimeUtils;
+
+                  class A {
+                      boolean isNow(DateTime date) {
+                          DateTimeUtils.setCurrentMillisFixed(0L);
+                          try {
+                              return date.isEqualNow();
+                          } finally {
+                              DateTimeUtils.setCurrentMillisSystem();
+                          }
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void readableInstantThatReceivesAnInstant() {
             // `ReadableInstant` becomes `ZonedDateTime`, like the `DateTime` values that usually flow through it
             // language=java
             rewriteRun(
@@ -647,7 +646,7 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
         }
 
         @Test
-        void doNotChangeBoundDateTimeGetMillisReference() {
+        void boundDateTimeGetMillisReference() {
             rewriteRun(
               //language=java
               java(

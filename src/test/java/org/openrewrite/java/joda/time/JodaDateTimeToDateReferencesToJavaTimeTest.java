@@ -64,8 +64,37 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
 
               class A {
                   Date first(List<ZonedDateTime> dates) {
-                      return dates.stream().findFirst().map((ZonedDateTime dateTime) -> java.util.Date.from(dateTime.toInstant())).orElse(null);
+                      return dates.stream().findFirst().map((ZonedDateTime dateTime) -> Date.from(dateTime.toInstant())).orElse(null);
                   }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void retainQualifiedUtilDateWithSqlDateImport() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.sql.Date;
+              import java.util.function.Function;
+              import org.joda.time.Instant;
+
+              class A {
+                  Date sqlDate;
+                  Function<Instant, java.util.Date> convert = Instant::toDate;
+              }
+              """,
+            """
+              import java.sql.Date;
+              import java.time.Instant;
+              import java.util.function.Function;
+
+              class A {
+                  Date sqlDate;
+                  Function<Instant, java.util.Date> convert = java.util.Date::from;
               }
               """
           )
@@ -148,7 +177,7 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
               class A {
                   Supplier<Date> supplier(ZonedDateTime date) {
                       Instant capturedInstant = date.toInstant();
-                      return keep((java.util.function.Supplier<Date>) () -> Date.from(capturedInstant));
+                      return keep((Supplier<Date>) () -> Date.from(capturedInstant));
                   }
 
                   Supplier<Date> keep(Supplier<Date> supplier) {
@@ -238,7 +267,7 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
               import java.util.function.Supplier;
 
               class A {
-                  Function<Instant, Date> convert = java.util.Date::from;
+                  Function<Instant, Date> convert = Date::from;
 
                   Supplier<Date> supplier(Instant instant) {
                       return ((Function<Instant, Supplier<Date>>) capturedInstant -> () -> Date.from(capturedInstant)).apply(Objects.requireNonNull(instant));
