@@ -45,24 +45,24 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
     String description = "Migrates Joda-Time `AbstractInstant` method calls to their Java time equivalents, for both " +
             "date times and instants.";
 
-    private static final MethodMatcher IS_AFTER_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isAfter(long)", true);
-    private static final MethodMatcher IS_BEFORE_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isBefore(long)", true);
-    private static final MethodMatcher IS_EQUAL_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isEqual(long)", true);
-    private static final MethodMatcher IS_AFTER_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant isAfter(org.joda.time.ReadableInstant)", true);
-    private static final MethodMatcher IS_BEFORE_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant isBefore(org.joda.time.ReadableInstant)", true);
-    private static final MethodMatcher IS_EQUAL_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant isEqual(org.joda.time.ReadableInstant)", true);
-    private static final MethodMatcher IS_AFTER_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isAfterNow()", true);
-    private static final MethodMatcher IS_BEFORE_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isBeforeNow()", true);
-    private static final MethodMatcher IS_EQUAL_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isEqualNow()", true);
-    private static final MethodMatcher TO_DATE = new MethodMatcher("org.joda.time.base.AbstractInstant toDate()", true);
-    private static final MethodMatcher TO_STRING_FORMATTER = new MethodMatcher("org.joda.time.base.AbstractInstant toString(org.joda.time.format.DateTimeFormatter)", true);
-    private static final MethodMatcher TO_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant toInstant()", true);
-    private static final MethodMatcher TO_DATE_TIME = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTime()", true);
-    private static final MethodMatcher TO_DATE_TIME_ISO = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTimeISO()", true);
-    private static final MethodMatcher TO_DATE_TIME_ZONE = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTime(org.joda.time.DateTimeZone)", true);
     private static final MethodMatcher GET_MILLIS = new MethodMatcher("org.joda.time.base.BaseDateTime getMillis()");
     private static final MethodMatcher GET_MILLIS_READABLE = new MethodMatcher("org.joda.time.ReadableInstant getMillis()");
     private static final MethodMatcher INSTANT_NOW = new MethodMatcher("org.joda.time.Instant now()");
+    private static final MethodMatcher IS_AFTER_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant isAfter(org.joda.time.ReadableInstant)", true);
+    private static final MethodMatcher IS_AFTER_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isAfter(long)", true);
+    private static final MethodMatcher IS_AFTER_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isAfterNow()", true);
+    private static final MethodMatcher IS_BEFORE_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant isBefore(org.joda.time.ReadableInstant)", true);
+    private static final MethodMatcher IS_BEFORE_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isBefore(long)", true);
+    private static final MethodMatcher IS_BEFORE_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isBeforeNow()", true);
+    private static final MethodMatcher IS_EQUAL_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant isEqual(org.joda.time.ReadableInstant)", true);
+    private static final MethodMatcher IS_EQUAL_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isEqual(long)", true);
+    private static final MethodMatcher IS_EQUAL_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isEqualNow()", true);
+    private static final MethodMatcher TO_DATE = new MethodMatcher("org.joda.time.base.AbstractInstant toDate()", true);
+    private static final MethodMatcher TO_DATE_TIME = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTime()", true);
+    private static final MethodMatcher TO_DATE_TIME_ISO = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTimeISO()", true);
+    private static final MethodMatcher TO_DATE_TIME_ZONE = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTime(org.joda.time.DateTimeZone)", true);
+    private static final MethodMatcher TO_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant toInstant()", true);
+    private static final MethodMatcher TO_STRING_FORMATTER = new MethodMatcher("org.joda.time.base.AbstractInstant toString(org.joda.time.format.DateTimeFormatter)", true);
     private static final MethodMatcher ZONED_DATE_TIME_NOW = new MethodMatcher("java.time.ZonedDateTime now(..)");
 
     @Override
