@@ -184,6 +184,10 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               class A {
                   ToLongFunction<DateTime> epoch = DateTime::getMillis;
 
+                  ToLongFunction<DateTime> epoch() {
+                      return DateTime::getMillis;
+                  }
+
                   Optional<Long> from(Optional<DateTime> dateTime) {
                       return dateTime.map(DateTime::getMillis);
                   }
@@ -195,10 +199,14 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               import java.util.function.ToLongFunction;
 
               class A {
-                  ToLongFunction<ZonedDateTime> epoch = (ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli();
+                  ToLongFunction<ZonedDateTime> epoch = dateTime -> dateTime.toInstant().toEpochMilli();
+
+                  ToLongFunction<ZonedDateTime> epoch() {
+                      return dateTime -> dateTime.toInstant().toEpochMilli();
+                  }
 
                   Optional<Long> from(Optional<ZonedDateTime> dateTime) {
-                      return dateTime.map((ZonedDateTime dateTime1) -> dateTime1.toInstant().toEpochMilli());
+                      return dateTime.map(dateTime1 -> dateTime1.toInstant().toEpochMilli());
                   }
               }
               """
@@ -274,7 +282,7 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
 
               class A {
                   long[] epochs(List<ZonedDateTime> dateTimes) {
-                      return dateTimes.stream().mapToLong((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli()).toArray();
+                      return dateTimes.stream().mapToLong(dateTime -> dateTime.toInstant().toEpochMilli()).toArray();
                   }
               }
               """
@@ -301,6 +309,37 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
 
               class A {
                   Comparator<ZonedDateTime> byEpoch = Comparator.comparing((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli());
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void unboundGetMillisKeepsParameterTypeInferredByGenericMethod() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Comparator;
+              import java.util.List;
+              import org.joda.time.DateTime;
+
+              class A {
+                  void sort(List<DateTime> dateTimes) {
+                      dateTimes.sort(Comparator.comparingLong(DateTime::getMillis).reversed());
+                  }
+              }
+              """,
+            """
+              import java.time.ZonedDateTime;
+              import java.util.Comparator;
+              import java.util.List;
+
+              class A {
+                  void sort(List<ZonedDateTime> dateTimes) {
+                      dateTimes.sort(Comparator.comparingLong((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli()).reversed());
+                  }
               }
               """
           )
