@@ -158,7 +158,7 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotDiscardEvaluationOfWeekdayQualifier() {
+    void doNotChangeEvaluatedWeekdayQualifier() {
         rewriteRun(
           //language=java
           java(
@@ -182,7 +182,7 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotPartiallyMigrateNamedWeekdayUsedInSwitch() {
+    void doNotChangeNamedWeekdayUsedInSwitch() {
         rewriteRun(
           //language=java
           java(
@@ -210,7 +210,7 @@ class JodaLocalDateToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotChangeUnrelatedWithDayOfWeek() {
+    void keepUnrelatedWithDayOfWeekMethod() {
         rewriteRun(
           //language=java
           java(
