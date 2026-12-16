@@ -31,10 +31,12 @@ import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.List;
 
 import static java.util.Collections.singletonList;
 
@@ -171,6 +173,40 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     return replace(m, instant + ".toEpochMilli()", select);
                 }
                 return m;
+            }
+
+            @Override
+            public J visitBlock(J.Block block, ExecutionContext ctx) {
+                J.Block b = (J.Block) super.visitBlock(block, ctx);
+                List<Statement> statements = b.getStatements();
+                if (statements.isEmpty() || !(statements.get(statements.size() - 1) instanceof J.Return)) {
+                    return b;
+                }
+                J.Return returned = (J.Return) statements.get(statements.size() - 1);
+                if (!(returned.getExpression() instanceof J.MemberReference)) {
+                    return b;
+                }
+                J.MemberReference reference = (J.MemberReference) returned.getExpression();
+                JavaType.Parameterized supplier = TypeUtils.asParameterized(reference.getType());
+                Expression receiver = reference.getContaining();
+                if (!TO_DATE.matches(reference.getMethodType()) ||
+                        !TypeUtils.isOfClassType(receiver.getType(), "org.joda.time.DateTime") ||
+                        supplier == null || !TypeUtils.isOfClassType(supplier, "java.util.function.Supplier") ||
+                        supplier.getTypeParameters().size() != 1 ||
+                        !TypeUtils.isOfClassType(supplier.getTypeParameters().get(0), "java.util.Date")) {
+                    return b;
+                }
+
+                String instant = VariableNameUtils.generateVariableName("capturedInstant", updateCursor(b),
+                        VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
+                maybeAddImport("java.time.Instant");
+                maybeAddImport("java.util.Date");
+                return JavaTemplate.builder("Instant " + instant + " = #{any(java.time.ZonedDateTime)}.toInstant();\n" +
+                                "return () -> Date.from(" + instant + ");")
+                        .contextSensitive()
+                        .imports("java.time.Instant", "java.util.Date")
+                        .build()
+                        .apply(updateCursor(b), returned.getCoordinates().replace(), receiver);
             }
 
             @Override

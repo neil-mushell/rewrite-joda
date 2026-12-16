@@ -315,7 +315,54 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotChangeBoundDateTimeReferences() {
+    void migrateReturnedBoundDateTimeReference() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Date;
+              import java.util.function.Supplier;
+              import org.joda.time.DateTime;
+
+              class A {
+                  int calls;
+
+                  Supplier<Date> supplier(DateTime capturedInstant) {
+                      return lookup(capturedInstant)::toDate;
+                  }
+
+                  DateTime lookup(DateTime date) {
+                      calls++;
+                      return date;
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Date;
+              import java.util.function.Supplier;
+
+              class A {
+                  int calls;
+
+                  Supplier<Date> supplier(ZonedDateTime capturedInstant) {
+                      Instant capturedInstant1 = lookup(capturedInstant).toInstant();
+                      return () -> Date.from(capturedInstant1);
+                  }
+
+                  ZonedDateTime lookup(ZonedDateTime date) {
+                      calls++;
+                      return date;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void doNotChangeBoundDateTimeReferencePassedAsAnArgument() {
         rewriteRun(
           //language=java
           java(
@@ -326,7 +373,11 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
 
               class A {
                   Supplier<Date> supplier(DateTime date) {
-                      return date::toDate;
+                      return keep(date::toDate);
+                  }
+
+                  Supplier<Date> keep(Supplier<Date> supplier) {
+                      return supplier;
                   }
               }
               """
