@@ -289,12 +289,168 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               }
               """,
             """
+              import java.time.Clock;
               import java.time.ZonedDateTime;
               import java.util.List;
 
               class A {
                   boolean anyInFuture(List<ZonedDateTime> dates) {
-                      return dates.stream().anyMatch((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli() > System.currentTimeMillis());
+                      return dates.stream().anyMatch((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli() > Clock.systemUTC().millis());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void compareToUsesMillisecondOrdering() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Comparator;
+              import java.util.function.ToIntFunction;
+              import org.joda.time.DateTime;
+              import org.joda.time.Instant;
+
+              class A {
+                  int compareDates(DateTime left, DateTime right) {
+                      return left.compareTo(right);
+                  }
+
+                  int compareMixed(Instant left, DateTime right) {
+                      return left.compareTo(right);
+                  }
+
+                  Comparator<DateTime> compareDates() {
+                      return DateTime::compareTo;
+                  }
+
+                  ToIntFunction<Instant> compareInstant(Instant left) {
+                      return left::compareTo;
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.time.temporal.TemporalAccessor;
+              import java.util.Comparator;
+              import java.util.Objects;
+              import java.util.function.Function;
+              import java.util.function.ToIntFunction;
+
+              class A {
+                  int compareDates(ZonedDateTime left, ZonedDateTime right) {
+                      return Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(left, right);
+                  }
+
+                  int compareMixed(Instant left, ZonedDateTime right) {
+                      return Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(left, right);
+                  }
+
+                  Comparator<ZonedDateTime> compareDates() {
+                      return Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli))::compare;
+                  }
+
+                  ToIntFunction<Instant> compareInstant(Instant left) {
+                      return ((Function<Instant, ToIntFunction<TemporalAccessor>>) dateTime -> other -> Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(dateTime, other)).apply(Objects.requireNonNull(left))::applyAsInt;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migratePrimitiveComparisonReferences() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.function.BiPredicate;
+              import java.util.function.LongPredicate;
+              import org.joda.time.DateTime;
+              import org.joda.time.Instant;
+
+              class A {
+                  LongPredicate before(Instant instant) {
+                      return instant::isBefore;
+                  }
+
+                  BiPredicate<DateTime, Long> equal() {
+                      return DateTime::isEqual;
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Objects;
+              import java.util.function.BiPredicate;
+              import java.util.function.Function;
+              import java.util.function.LongPredicate;
+
+              class A {
+                  LongPredicate before(Instant instant) {
+                      return ((Function<Instant, LongPredicate>) dateTime -> millis -> dateTime.toEpochMilli() < millis).apply(Objects.requireNonNull(instant))::test;
+                  }
+
+                  BiPredicate<ZonedDateTime, Long> equal() {
+                      return ((BiPredicate<ZonedDateTime, Long>) (dateTime, millis) -> dateTime.toInstant().toEpochMilli() == millis)::test;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateBoundAndUnboundClockReferences() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.function.BooleanSupplier;
+              import java.util.function.Predicate;
+              import org.joda.time.DateTime;
+              import org.joda.time.Instant;
+
+              class A {
+                  Predicate<DateTime> before() {
+                      return DateTime::isBeforeNow;
+                  }
+
+                  Predicate<Instant> after() {
+                      return Instant::isAfterNow;
+                  }
+
+                  BooleanSupplier same(DateTime date) {
+                      return date::isEqualNow;
+                  }
+              }
+              """,
+            """
+              import java.time.Clock;
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Objects;
+              import java.util.function.BooleanSupplier;
+              import java.util.function.Function;
+              import java.util.function.Predicate;
+
+              class A {
+                  Predicate<ZonedDateTime> before() {
+                      return (ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli() < Clock.systemUTC().millis();
+                  }
+
+                  Predicate<Instant> after() {
+                      return (Instant dateTime) -> dateTime.toEpochMilli() > Clock.systemUTC().millis();
+                  }
+
+                  BooleanSupplier same(ZonedDateTime date) {
+                      return ((Function<ZonedDateTime, BooleanSupplier>) dateTime -> () -> dateTime.toInstant().toEpochMilli() == Clock.systemUTC().millis()).apply(Objects.requireNonNull(date))::getAsBoolean;
                   }
               }
               """

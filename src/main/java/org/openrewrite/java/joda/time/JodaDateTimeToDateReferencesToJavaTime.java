@@ -109,23 +109,27 @@ public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
                 J.Identifier name = receiver instanceof J.FieldAccess ? ((J.FieldAccess) receiver).getName() :
                         receiver instanceof J.Identifier ? (J.Identifier) receiver : null;
                 JavaType.Parameterized function = TypeUtils.asParameterized(m.getType());
-                if (isDateSupplier(function)) {
+                if (name == null || name.getFieldType() != null) {
                     String captured = VariableNameUtils.generateVariableName("capturedInstant", getCursor(),
                             VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
                     String capture = instant ? "java.util.Objects.requireNonNull(#{any(java.time.Instant)})" :
                             "#{any(java.time.ZonedDateTime)}.toInstant()";
                     // Keep capture inside the argument expression so surrounding evaluations still run in order.
-                    J rewritten = JavaTemplate.builder("((java.util.function.Function<java.time.Instant, java.util.function.Supplier<java.util.Date>>) " +
-                                    captured + " -> () -> java.util.Date.from(" + captured + ")).apply(" + capture + ")")
+                    String factory = "((java.util.function.Function<java.time.Instant, java.util.function.Supplier<java.util.Date>>) " +
+                            captured + " -> () -> java.util.Date.from(" + captured + ")).apply(" + capture + ")";
+                    boolean supplier = isDateSupplier(function);
+                    J rewritten = JavaTemplate.builder(supplier ? factory : factory + "::get")
                             .bindType("java.util.function.Supplier<java.util.Date>")
                             .build()
                             .apply(updateCursor(m), m.getCoordinates().replace(), receiver);
+                    if (!supplier) {
+                        rewritten = ((J.MemberReference) rewritten).withType(m.getType());
+                    }
                     doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
                     return rewritten;
                 }
                 String jodaReceiver = instant ? "org.joda.time.Instant" : "org.joda.time.DateTime";
-                if (name == null || name.getFieldType() != null || function == null ||
-                        !TypeUtils.isOfClassType(function, "java.util.function.Function") || function.getTypeParameters().size() != 2 ||
+                if (function == null || !TypeUtils.isOfClassType(function, "java.util.function.Function") || function.getTypeParameters().size() != 2 ||
                         !TypeUtils.isOfClassType(function.getTypeParameters().get(0), jodaReceiver) ||
                         !TypeUtils.isOfClassType(function.getTypeParameters().get(1), "java.util.Date")) {
                     return m;

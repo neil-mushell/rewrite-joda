@@ -42,6 +42,46 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void migrateBoundReferenceWithCustomFunctionalInterface() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.Date;
+              import org.joda.time.DateTime;
+
+              class A {
+                  interface Factory {
+                      Date make();
+                  }
+
+                  Factory save(DateTime date) {
+                      return date::toDate;
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Date;
+              import java.util.function.Function;
+              import java.util.function.Supplier;
+
+              class A {
+                  interface Factory {
+                      Date make();
+                  }
+
+                  Factory save(ZonedDateTime date) {
+                      return ((Function<Instant, Supplier<Date>>) capturedInstant -> () -> Date.from(capturedInstant)).apply(date.toInstant())::get;
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void migrateUnboundDateTimeToDateReference() {
         rewriteRun(
           //language=java
