@@ -26,6 +26,7 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.ShortenFullyQualifiedTypeReferences;
 import org.openrewrite.java.VariableNameUtils;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
@@ -110,14 +111,10 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                 }
                 String receiver = isInstant ? "#{any(java.time.Instant)}" : "#{any(java.time.ZonedDateTime)}";
                 String instant = isInstant ? receiver : receiver + ".toInstant()";
-                if (IS_AFTER_LONG.matches(method)) {
-                    return replace(m, instant + ".isAfter(Instant.ofEpochMilli(#{any(long)}))", select, m.getArguments().get(0));
-                }
-                if (IS_BEFORE_LONG.matches(method)) {
-                    return replace(m, instant + ".isBefore(Instant.ofEpochMilli(#{any(long)}))", select, m.getArguments().get(0));
-                }
-                if (IS_EQUAL_LONG.matches(method)) {
-                    return replace(m, instant + ".equals(Instant.ofEpochMilli(#{any(long)}))", select, m.getArguments().get(0));
+                String millisComparison = IS_AFTER_LONG.matches(method) ? " > " :
+                        IS_BEFORE_LONG.matches(method) ? " < " : IS_EQUAL_LONG.matches(method) ? " == " : null;
+                if (millisComparison != null) {
+                    return compare(m, receiver, "java.time.Instant.ofEpochMilli(#{any(long)})", millisComparison, select, m.getArguments().get(0));
                 }
                 String comparison = IS_AFTER_INSTANT.matches(method) ? " > " :
                         IS_BEFORE_INSTANT.matches(method) ? " < " : IS_EQUAL_INSTANT.matches(method) ? " == " : null;
@@ -127,37 +124,18 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     boolean argumentIsDateTime = JodaTimeTypes.isDateTime(original.getType());
                     if ((argumentIsInstant || argumentIsDateTime) && isKnownNonNull(original)) {
                         String argument = argumentIsInstant ? "#{any(java.time.Instant)}" : "#{any(java.time.ZonedDateTime)}";
-                        // compare evaluates both arguments before converting either operand to epoch milliseconds.
-                        maybeAddImport("java.time.Instant");
-                        maybeAddImport("java.util.Comparator");
-                        String compare = "Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli))" +
-                                ".compare(" + receiver + ", " + argument + ")";
-                        Object parent = getCursor().getParentTreeCursor().getValue();
-                        String code = "(" + compare + comparison + "0)";
-                        if (parent instanceof J.Lambda || parent instanceof J.ForLoop.Control ||
-                                parent instanceof Statement && !(parent instanceof Expression) && !(parent instanceof J.Return)) {
-                            int sign = IS_AFTER_INSTANT.matches(method) ? 1 : IS_BEFORE_INSTANT.matches(method) ? -1 : 0;
-                            code = "java.lang.Integer.valueOf(java.lang.Integer.signum(" + compare + ")).equals(" + sign + ")";
-                        }
-                        return JavaTemplate.builder(code)
-                                .imports("java.time.Instant", "java.util.Comparator")
-                                .build()
-                                .apply(getCursor(), m.getCoordinates().replace(), select, m.getArguments().get(0));
+                        return compare(m, receiver, argument, comparison, select, m.getArguments().get(0));
                     }
                 }
-                if (IS_AFTER_NOW.matches(method)) {
-                    return replace(m, receiver + ".isAfter(" + (isInstant ? "Instant" : "ZonedDateTime") + ".now())", select);
-                }
-                if (IS_BEFORE_NOW.matches(method)) {
-                    return replace(m, receiver + ".isBefore(" + (isInstant ? "Instant" : "ZonedDateTime") + ".now())", select);
-                }
-                if (IS_EQUAL_NOW.matches(method)) {
-                    maybeAddImport("java.time.Instant");
-                    maybeAddImport("java.time.temporal.ChronoUnit");
-                    return JavaTemplate.builder(instant + ".truncatedTo(ChronoUnit.MILLIS).equals(Instant.ofEpochMilli(System.currentTimeMillis()))")
-                            .imports("java.time.Instant", "java.time.temporal.ChronoUnit")
+                String nowComparison = IS_AFTER_NOW.matches(method) ? "isAfter" :
+                        IS_BEFORE_NOW.matches(method) ? "isBefore" : IS_EQUAL_NOW.matches(method) ? "equals" : null;
+                if (nowComparison != null) {
+                    J rewritten = JavaTemplate.builder(instant + ".truncatedTo(java.time.temporal.ChronoUnit.MILLIS)." +
+                                    nowComparison + "(java.time.Instant.ofEpochMilli(java.time.Clock.systemUTC().millis()))")
                             .build()
                             .apply(getCursor(), m.getCoordinates().replace(), select);
+                    doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                    return rewritten;
                 }
                 if (TO_DATE.matches(method)) {
                     return replace(m, "Date.from(" + instant + ")", select);
@@ -181,6 +159,25 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     return replace(m, instant + ".toEpochMilli()", select);
                 }
                 return m;
+            }
+
+            private J compare(J.MethodInvocation method, String receiver, String argument, String operator,
+                              Expression select, Expression value) {
+                // Evaluate both operands before dereferencing the receiver.
+                String compare = "java.util.Comparator.comparing(java.time.Instant::from, " +
+                        "java.util.Comparator.comparingLong(java.time.Instant::toEpochMilli))" +
+                        ".compare(" + receiver + ", " + argument + ")";
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                String code = "(" + compare + operator + "0)";
+                if (parent instanceof J.Lambda || parent instanceof J.ForLoop.Control ||
+                        parent instanceof Statement && !(parent instanceof Expression) && !(parent instanceof J.Return)) {
+                    code = "java.util.Objects.equals(" + compare + operator + "0, true)";
+                }
+                J rewritten = JavaTemplate.builder(code)
+                        .build()
+                        .apply(getCursor(), method.getCoordinates().replace(), select, value);
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                return rewritten;
             }
 
             @Override
