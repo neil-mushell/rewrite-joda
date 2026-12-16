@@ -101,6 +101,7 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
             // Then rewrite what needs more than a new name
             new JodaDateTimeToJavaTime(),
             new JodaAbstractInstantToJavaTime(),
+            new JodaToDateReferenceToJavaTime(),
             new JodaDurationToJavaTime(),
             new JodaIntervalToJavaTime(),
             new JodaLocalDateToJavaTime(),

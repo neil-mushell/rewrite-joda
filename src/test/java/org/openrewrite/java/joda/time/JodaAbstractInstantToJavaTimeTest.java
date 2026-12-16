@@ -276,12 +276,11 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void migrateUnboundDateTimeReferences() {
+    void migrateUnboundDateTimeReferenceInPredicate() {
         rewriteRun(
           //language=java
           java(
             """
-              import java.util.Date;
               import java.util.List;
               import org.joda.time.DateTime;
 
@@ -289,95 +288,15 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
                   boolean anyInFuture(List<DateTime> dates) {
                       return dates.stream().anyMatch(DateTime::isAfterNow);
                   }
-
-                  Date first(List<DateTime> dates) {
-                      return dates.stream().findFirst().map(DateTime::toDate).orElse(null);
-                  }
               }
               """,
             """
               import java.time.ZonedDateTime;
-              import java.util.Date;
               import java.util.List;
 
               class A {
                   boolean anyInFuture(List<ZonedDateTime> dates) {
                       return dates.stream().anyMatch((ZonedDateTime dateTime) -> dateTime.toInstant().toEpochMilli() > System.currentTimeMillis());
-                  }
-
-                  Date first(List<ZonedDateTime> dates) {
-                      return dates.stream().findFirst().map((ZonedDateTime dateTime) -> java.util.Date.from(dateTime.toInstant())).orElse(null);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void migrateReturnedBoundDateTimeReference() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import java.util.Date;
-              import java.util.function.Supplier;
-              import org.joda.time.DateTime;
-
-              class A {
-                  int calls;
-
-                  Supplier<Date> supplier(DateTime capturedInstant) {
-                      return lookup(capturedInstant)::toDate;
-                  }
-
-                  DateTime lookup(DateTime date) {
-                      calls++;
-                      return date;
-                  }
-              }
-              """,
-            """
-              import java.time.Instant;
-              import java.time.ZonedDateTime;
-              import java.util.Date;
-              import java.util.function.Supplier;
-
-              class A {
-                  int calls;
-
-                  Supplier<Date> supplier(ZonedDateTime capturedInstant) {
-                      Instant capturedInstant1 = lookup(capturedInstant).toInstant();
-                      return () -> Date.from(capturedInstant1);
-                  }
-
-                  ZonedDateTime lookup(ZonedDateTime date) {
-                      calls++;
-                      return date;
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeBoundDateTimeReferencePassedAsAnArgument() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import java.util.Date;
-              import java.util.function.Supplier;
-              import org.joda.time.DateTime;
-
-              class A {
-                  Supplier<Date> supplier(DateTime date) {
-                      return keep(date::toDate);
-                  }
-
-                  Supplier<Date> keep(Supplier<Date> supplier) {
-                      return supplier;
                   }
               }
               """
