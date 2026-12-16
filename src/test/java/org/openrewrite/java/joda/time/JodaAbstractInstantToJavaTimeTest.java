@@ -57,11 +57,58 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
             """
               import java.time.Instant;
               import java.time.ZonedDateTime;
+              import java.util.Comparator;
 
               class A {
                   boolean compare(ZonedDateTime date, Instant instant) {
-                      return !(date.toInstant().toEpochMilli() > date.toInstant().toEpochMilli()) && (instant.toEpochMilli() < ZonedDateTime.now().toInstant().toEpochMilli())
-                          && (date.toInstant().toEpochMilli() == Instant.ofEpochMilli(0).toEpochMilli());
+                      return !(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, date.toInstant()) > 0) && (Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(instant, ZonedDateTime.now()) < 0)
+                          && (Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, Instant.ofEpochMilli(0)) == 0);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void evaluateArgumentBeforeDereferencingNullReceiver() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.DateTime;
+              import org.joda.time.Instant;
+
+              class A {
+                  int calls;
+
+                  boolean compare() {
+                      DateTime date = null;
+                      return date.isAfter(load().toInstant());
+                  }
+
+                  Instant load() {
+                      calls++;
+                      return new Instant(0);
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Comparator;
+
+              class A {
+                  int calls;
+
+                  boolean compare() {
+                      ZonedDateTime date = null;
+                      return (Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, load()) > 0);
+                  }
+
+                  Instant load() {
+                      calls++;
+                      return Instant.ofEpochMilli(0);
                   }
               }
               """

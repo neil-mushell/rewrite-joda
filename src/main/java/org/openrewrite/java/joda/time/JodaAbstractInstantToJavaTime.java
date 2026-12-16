@@ -97,9 +97,15 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     if ((isDateTime && argumentIsInstant || isInstant && argumentIsDateTime) &&
                             (original instanceof J.NewClass || TO_INSTANT.matches(original) ||
                              INSTANT_NOW.matches(original) || ZONED_DATE_TIME_NOW.matches(original))) {
-                        String argument = argumentIsInstant ? "#{any(java.time.Instant)}" : "#{any(java.time.ZonedDateTime)}.toInstant()";
-                        return replace(m, "(" + instant + ".toEpochMilli()" + comparison + argument + ".toEpochMilli())",
-                                select, m.getArguments().get(0));
+                        String argument = argumentIsInstant ? "#{any(java.time.Instant)}" : "#{any(java.time.ZonedDateTime)}";
+                        // compare evaluates both arguments before converting either operand to epoch milliseconds.
+                        maybeAddImport("java.time.Instant");
+                        maybeAddImport("java.util.Comparator");
+                        return JavaTemplate.builder("(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli))" +
+                                        ".compare(" + receiver + ", " + argument + ")" + comparison + "0)")
+                                .imports("java.time.Instant", "java.util.Comparator")
+                                .build()
+                                .apply(getCursor(), m.getCoordinates().replace(), select, m.getArguments().get(0));
                     }
                 }
                 if (IS_AFTER_NOW.matches(method)) {
