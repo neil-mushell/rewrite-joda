@@ -36,7 +36,7 @@ import java.util.List;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
-public class JodaToDateReferenceToJavaTime extends Recipe {
+public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
     String displayName = "Migrate Joda-Time `toDate` method references to Java time";
 
     String description = "Rewrites supported `DateTime::toDate` and bound `toDate` references using `Date.from`, preserving eager receiver evaluation for directly returned suppliers.";

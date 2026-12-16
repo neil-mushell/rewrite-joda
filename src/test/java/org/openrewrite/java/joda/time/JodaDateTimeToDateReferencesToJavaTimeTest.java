@@ -26,7 +26,7 @@ import org.openrewrite.test.RewriteTest;
 import static org.openrewrite.java.Assertions.java;
 
 @Execution(ExecutionMode.SAME_THREAD)
-class JodaToDateReferenceToJavaTimeTest implements RewriteTest {
+class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
     @Override
     public void defaults(RecipeSpec spec) {
         spec
