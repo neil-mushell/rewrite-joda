@@ -78,6 +78,7 @@ public class JodaFormatterToJavaTime extends Recipe {
 
     private static final Map<String, String> STYLES = new HashMap<>();
     private static final Map<String, String> ISO_FORMATS = new HashMap<>();
+    private static final Map<String, String> DEFAULT_PATTERNS = new HashMap<>();
 
     static {
         STYLES.put("shortDate", "ofLocalizedDate(FormatStyle.SHORT)");
@@ -104,6 +105,12 @@ public class JodaFormatterToJavaTime extends Recipe {
         ISO_FORMATS.put("hourMinute", "DateTimeFormatter.ofPattern(\"HH:mm\")");
         ISO_FORMATS.put("hourMinuteSecond", "DateTimeFormatter.ofPattern(\"HH:mm:ss\")");
         ISO_FORMATS.put("yearMonth", "DateTimeFormatter.ofPattern(\"yyyy-MM\")");
+
+        // what Joda-Time prints for a `null` pattern, in `java.time` pattern letters
+        DEFAULT_PATTERNS.put("java.time.ZonedDateTime", "uuuu-MM-dd'T'HH:mm:ss.SSSXXXXX");
+        DEFAULT_PATTERNS.put("java.time.LocalDateTime", "uuuu-MM-dd'T'HH:mm:ss.SSS");
+        DEFAULT_PATTERNS.put("java.time.LocalDate", "uuuu-MM-dd");
+        DEFAULT_PATTERNS.put("java.time.LocalTime", "HH:mm:ss.SSS");
 
     }
 
@@ -204,11 +211,9 @@ public class JodaFormatterToJavaTime extends Recipe {
                     String receiverType = javaType(m.getSelect());
                     boolean withLocale = m.getArguments().size() == 2;
                     Expression pattern = m.getArguments().get(0);
-                    if (!withLocale && receiverType != null && isNullLiteral(pattern)) {
-                        return formatDefault(m, receiverType);
-                    }
                     String original = knownPattern(pattern);
-                    String translated = original == null ? null : translatePattern(original, true);
+                    String translated = !withLocale && isNullLiteral(pattern) ? DEFAULT_PATTERNS.get(receiverType) :
+                            original == null ? null : translatePattern(original, true);
                     if (receiverType == null || translated == null) {
                         return m;
                     }
@@ -235,31 +240,6 @@ public class JodaFormatterToJavaTime extends Recipe {
                             getCursor(), m.getCoordinates().replace(), m.getSelect(), m.getArguments().get(0));
                 }
                 return m;
-            }
-
-            private J formatDefault(J.MethodInvocation method, String receiverType) {
-                String prefix = "new java.time.format.DateTimeFormatterBuilder()";
-                String date = ".appendValue(java.time.temporal.ChronoField.YEAR, 4, 9, java.time.format.SignStyle.NORMAL)";
-                String formatter;
-                switch (receiverType) {
-                    case "java.time.ZonedDateTime":
-                        formatter = prefix + date + ".appendPattern(\"-MM-dd'T'HH:mm:ss.SSS\").appendOffset(\"+HH:MM:ss\", \"Z\")";
-                        break;
-                    case "java.time.LocalDateTime":
-                        formatter = prefix + date + ".appendPattern(\"-MM-dd'T'HH:mm:ss.SSS\")";
-                        break;
-                    case "java.time.LocalDate":
-                        formatter = prefix + date + ".appendPattern(\"-MM-dd\")";
-                        break;
-                    case "java.time.LocalTime":
-                        formatter = prefix + ".appendPattern(\"HH:mm:ss.SSS\")";
-                        break;
-                    default:
-                        return method;
-                }
-                J rewritten = JavaTemplate.apply("#{any(" + receiverType + ")}.format(" + formatter + ".toFormatter())", getCursor(), method.getCoordinates().replace(), method.getSelect());
-                doAfterVisit(service(ImportService.class).shortenFullyQualifiedTypeReferencesIn(rewritten));
-                return rewritten;
             }
 
             /// Joda-Time fills in the fields that the text does not have: the zone of the formatter or the default zone,

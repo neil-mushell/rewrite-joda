@@ -485,7 +485,7 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
 
               class A {
                   String print(ZonedDateTime value) {
-                      return value.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss.SSS").appendOffset("+HH:MM:ss", "Z").toFormatter());
+                      return value.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss.SSSXXXXX").toFormatter());
                   }
               }
               """
