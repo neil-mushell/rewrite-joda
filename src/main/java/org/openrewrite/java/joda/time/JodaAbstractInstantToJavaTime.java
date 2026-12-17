@@ -30,6 +30,7 @@ import org.openrewrite.java.ShortenFullyQualifiedTypeReferences;
 import org.openrewrite.java.VariableNameUtils;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.Statement;
@@ -172,15 +173,39 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                               Expression select, Expression value) {
                 // Evaluate both operands before dereferencing the receiver.
                 String compare = EPOCH_MILLIS_COMPARATOR + ".compare(" + receiver + ", " + argument + ")";
-                Object parent = getCursor().getParentTreeCursor().getValue();
-                String code = operator == null ? compare : "(" + compare + operator + "0)";
-                if (operator != null && (parent instanceof J.Lambda || parent instanceof J.ForLoop.Control ||
-                        parent instanceof Statement && !(parent instanceof Expression) && !(parent instanceof J.Return))) {
-                    code = "java.util.Objects.equals(" + compare + operator + "0, true)";
+                Boolean discarded = isResultDiscarded();
+                if (discarded == null) {
+                    return method;
                 }
+                // A comparison operator can't stand as a statement, and the call alone keeps the operands' side effects.
+                String code = operator == null || discarded ? compare : "(" + compare + operator + "0)";
                 J rewritten = JavaTemplate.apply(code, getCursor(), method.getCoordinates().replace(), select, value);
                 doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
                 return rewritten;
+            }
+
+            private @Nullable Boolean isResultDiscarded() {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                if (parent instanceof J.ForLoop.Control) {
+                    return ((J.ForLoop.Control) parent).getCondition() != getCursor().getValue();
+                }
+                if (parent instanceof J.Lambda) {
+                    JavaType.FullyQualified functionalInterface = TypeUtils.asFullyQualified(((J.Lambda) parent).getType());
+                    if (functionalInterface == null) {
+                        return null;
+                    }
+                    JavaType.Method functionalMethod = null;
+                    for (JavaType.Method candidate : functionalInterface.getMethods()) {
+                        if (candidate.hasFlags(Flag.Abstract) && !candidate.hasFlags(Flag.Default)) {
+                            if (functionalMethod != null) {
+                                return null;
+                            }
+                            functionalMethod = candidate;
+                        }
+                    }
+                    return functionalMethod == null ? null : functionalMethod.getReturnType() == JavaType.Primitive.Void;
+                }
+                return parent instanceof Statement && !(parent instanceof Expression) && !(parent instanceof J.Return);
             }
 
             @Override

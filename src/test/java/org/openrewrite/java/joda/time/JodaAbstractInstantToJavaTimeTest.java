@@ -86,24 +86,23 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               import java.time.temporal.ChronoUnit;
               import java.util.Comparator;
               import java.util.Date;
-              import java.util.Objects;
-
+              
               class A {
                   public void foo() {
                       ZonedDateTime.now().equals(ZonedDateTime.now());
                       ZonedDateTime.now().getZone();
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), Instant.ofEpochMilli(1234567890L)) > 0, true);
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.ofEpochMilli(1234567890L)) > 0, true);
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), ZonedDateTime.now().minusDays(1)) > 0, true);
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.now().minus(Duration.ofDays(1))) > 0, true);
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), Instant.ofEpochMilli(1234567890L)) < 0, true);
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.ofEpochMilli(1234567890L)) < 0, true);
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), ZonedDateTime.now().plusDays(1)) < 0, true);
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.now().plus(Duration.ofDays(1))) < 0, true);
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), Instant.ofEpochMilli(1234567890L));
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.ofEpochMilli(1234567890L));
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), ZonedDateTime.now().minusDays(1));
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.now().minus(Duration.ofDays(1)));
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), Instant.ofEpochMilli(1234567890L));
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.ofEpochMilli(1234567890L));
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), ZonedDateTime.now().plusDays(1));
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(Instant.now(), Instant.now().plus(Duration.ofDays(1)));
                       ZonedDateTime.now().toInstant().truncatedTo(ChronoUnit.MILLIS).isBefore(Instant.ofEpochMilli(Clock.systemUTC().millis()));
                       Instant.now().truncatedTo(ChronoUnit.MILLIS).isAfter(Instant.ofEpochMilli(Clock.systemUTC().millis()));
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), Instant.ofEpochMilli(1234567890L)) == 0, true);
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), ZonedDateTime.now().plusDays(1)) == 0, true);
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), Instant.ofEpochMilli(1234567890L));
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(ZonedDateTime.now(), ZonedDateTime.now().plusDays(1));
                       Date.from(ZonedDateTime.now().toInstant());
                       ZonedDateTime.now().toInstant();
                       ZonedDateTime.now().toString();
@@ -287,13 +286,12 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               import java.time.ZonedDateTime;
               import java.time.temporal.ChronoUnit;
               import java.util.Comparator;
-              import java.util.Objects;
               import java.util.function.Consumer;
 
               class A {
                   void comparisons(ZonedDateTime date) {
                       date.toInstant().truncatedTo(ChronoUnit.MILLIS).equals(Instant.ofEpochMilli(Clock.systemUTC().millis()));
-                      Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, date.toInstant()) > 0, true);
+                      Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, date.toInstant());
                   }
 
                   Consumer<ZonedDateTime> equality() {
@@ -301,7 +299,44 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
                   }
 
                   Consumer<ZonedDateTime> ordering() {
-                      return date -> Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, date.toInstant()) < 0, true);
+                      return date -> Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, date.toInstant());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepComparisonOperatorWhereResultIsUsed() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.function.Predicate;
+              import org.joda.time.DateTime;
+
+              class A {
+                  Predicate<DateTime> future = date -> date.isAfter(DateTime.now());
+
+                  void loop(DateTime start) {
+                      for (DateTime date = start; date.isBefore(DateTime.now()); ) {
+                      }
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Comparator;
+              import java.util.function.Predicate;
+
+              class A {
+                  Predicate<ZonedDateTime> future = date -> (Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, ZonedDateTime.now()) > 0);
+
+                  void loop(ZonedDateTime start) {
+                      for (ZonedDateTime date = start; (Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, ZonedDateTime.now()) < 0); ) {
+                      }
                   }
               }
               """
@@ -339,7 +374,7 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
                   static class Objects {}
 
                   void compare(ZonedDateTime date) {
-                      java.util.Objects.equals(java.util.Comparator.comparing(Instant::from, java.util.Comparator.comparingLong(Instant::toEpochMilli)).compare(date, ZonedDateTime.now()) == 0, true);
+                      java.util.Comparator.comparing(Instant::from, java.util.Comparator.comparingLong(Instant::toEpochMilli)).compare(date, ZonedDateTime.now());
                       date.toInstant().truncatedTo(ChronoUnit.MILLIS).isAfter(Instant.ofEpochMilli(java.time.Clock.systemUTC().millis()));
                   }
               }
