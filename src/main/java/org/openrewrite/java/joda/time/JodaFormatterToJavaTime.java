@@ -31,8 +31,8 @@ import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
-import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.JavaSourceFile;
+import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.HashMap;
@@ -338,13 +338,11 @@ public class JodaFormatterToJavaTime extends Recipe {
                 return knownPattern(expression, new HashSet<>());
             }
 
-            private @Nullable String knownPattern(@Nullable Expression expression, Set<JavaType.Variable> resolving) {
+            private @Nullable String knownPattern(@Nullable Expression pattern, Set<JavaType.Variable> resolving) {
+                Expression expression = Expression.unwrap(pattern);
                 if (expression instanceof J.Literal) {
                     Object value = ((J.Literal) expression).getValue();
                     return value instanceof String ? (String) value : null;
-                }
-                if (expression instanceof J.Parentheses && ((J.Parentheses<?>) expression).getTree() instanceof Expression) {
-                    return knownPattern((Expression) ((J.Parentheses<?>) expression).getTree(), resolving);
                 }
                 if (expression instanceof J.Binary && ((J.Binary) expression).getOperator() == J.Binary.Type.Addition) {
                     J.Binary concatenation = (J.Binary) expression;
@@ -417,26 +415,6 @@ public class JodaFormatterToJavaTime extends Recipe {
                         found.get() : null;
             }
 
-            private boolean isNullLiteral(Expression expression) {
-                if (expression instanceof J.Parentheses && ((J.Parentheses<?>) expression).getTree() instanceof Expression) {
-                    return isNullLiteral((Expression) ((J.Parentheses<?>) expression).getTree());
-                }
-                if (expression instanceof J.TypeCast) {
-                    return isNullLiteral(((J.TypeCast) expression).getExpression());
-                }
-                return expression instanceof J.Literal && ((J.Literal) expression).getValue() == null;
-            }
-
-            private JavaType.@Nullable Variable variable(@Nullable Expression expression) {
-                if (expression instanceof J.Parentheses && ((J.Parentheses<?>) expression).getTree() instanceof Expression) {
-                    return variable((Expression) ((J.Parentheses<?>) expression).getTree());
-                }
-                if (expression instanceof J.Identifier) {
-                    return ((J.Identifier) expression).getFieldType();
-                }
-                return expression instanceof J.FieldAccess ? ((J.FieldAccess) expression).getName().getFieldType() : null;
-            }
-
             private @Nullable Expression initializer(Expression expression) {
                 if (!(expression instanceof J.Identifier) || ((J.Identifier) expression).getFieldType() == null) {
                     return null;
@@ -486,9 +464,22 @@ public class JodaFormatterToJavaTime extends Recipe {
         return false;
     }
 
+    private static boolean isNullLiteral(Expression expression) {
+        Expression unwrapped = Expression.unwrap(expression);
+        return unwrapped instanceof J.TypeCast ? isNullLiteral(((J.TypeCast) unwrapped).getExpression()) :
+                J.Literal.isLiteralValue(unwrapped, null);
+    }
+
+    private static JavaType.@Nullable Variable variable(@Nullable Expression expression) {
+        Expression unwrapped = Expression.unwrap(expression);
+        if (unwrapped instanceof J.Identifier) {
+            return ((J.Identifier) unwrapped).getFieldType();
+        }
+        return unwrapped instanceof J.FieldAccess ? ((J.FieldAccess) unwrapped).getName().getFieldType() : null;
+    }
+
     private static boolean isLocaleConstant(Expression expression) {
-        JavaType.Variable variable = expression instanceof J.Identifier ? ((J.Identifier) expression).getFieldType() :
-                expression instanceof J.FieldAccess ? ((J.FieldAccess) expression).getName().getFieldType() : null;
+        JavaType.Variable variable = variable(expression);
         return variable != null && variable.hasFlags(Flag.Static, Flag.Final) &&
                 TypeUtils.isOfClassType(variable.getOwner(), "java.util.Locale") &&
                 TypeUtils.isOfClassType(variable.getType(), "java.util.Locale");
