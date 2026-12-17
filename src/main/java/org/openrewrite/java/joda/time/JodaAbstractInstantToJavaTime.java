@@ -83,27 +83,20 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
         return IS_AFTER_INSTANT.matches(method) || IS_BEFORE_INSTANT.matches(method) || IS_EQUAL_INSTANT.matches(method);
     }
 
-    private static boolean isMillisComparison(JavaType.@Nullable Method method) {
-        return IS_AFTER_LONG.matches(method) || IS_BEFORE_LONG.matches(method) || IS_EQUAL_LONG.matches(method);
-    }
-
     static boolean isKnownNonNull(Expression expression) {
-        if (expression instanceof J.Parentheses && ((J.Parentheses<?>) expression).getTree() instanceof Expression) {
-            return isKnownNonNull((Expression) ((J.Parentheses<?>) expression).getTree());
+        Expression unwrapped = Expression.unwrap(expression);
+        if (unwrapped instanceof J.TypeCast) {
+            return isKnownNonNull(((J.TypeCast) unwrapped).getExpression());
         }
-        if (expression instanceof J.TypeCast) {
-            return isKnownNonNull(((J.TypeCast) expression).getExpression());
+        if (unwrapped instanceof J.MethodInvocation && TO_INSTANT.matches(unwrapped)) {
+            Expression select = ((J.MethodInvocation) unwrapped).getSelect();
+            return select != null && (TypeUtils.isOfClassType(select.getType(), "org.joda.time.DateTime") ||
+                                      TypeUtils.isOfClassType(select.getType(), "org.joda.time.Instant"));
         }
-        return expression instanceof J.NewClass || DATE_TIME_NOW.matches(expression) || INSTANT_NOW.matches(expression) ||
-               DATE_TIME_PLUS.matches(expression) || DATE_TIME_MINUS.matches(expression) ||
-               INSTANT_PLUS.matches(expression) || INSTANT_MINUS.matches(expression) || REQUIRE_NON_NULL.matches(expression) ||
-               ZONED_DATE_TIME_NOW.matches(expression) || TO_INSTANT.matches(expression) && expression instanceof J.MethodInvocation &&
-               isConcreteJodaInstant(((J.MethodInvocation) expression).getSelect());
-    }
-
-    private static boolean isConcreteJodaInstant(@Nullable Expression expression) {
-        return expression != null && (TypeUtils.isOfClassType(expression.getType(), "org.joda.time.DateTime") ||
-                                      TypeUtils.isOfClassType(expression.getType(), "org.joda.time.Instant"));
+        return unwrapped instanceof J.NewClass || DATE_TIME_NOW.matches(unwrapped) || INSTANT_NOW.matches(unwrapped) ||
+               DATE_TIME_PLUS.matches(unwrapped) || DATE_TIME_MINUS.matches(unwrapped) ||
+               INSTANT_PLUS.matches(unwrapped) || INSTANT_MINUS.matches(unwrapped) || REQUIRE_NON_NULL.matches(unwrapped) ||
+               ZONED_DATE_TIME_NOW.matches(unwrapped);
     }
 
     @Override
@@ -221,28 +214,27 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                     return m;
                 }
                 boolean bound = name == null || name.getFieldType() != null;
-                String nowOperator = nowOperator(m.getMethodType());
+                JavaType.Method methodType = m.getMethodType();
+                String nowOperator = IS_AFTER_NOW.matches(methodType) ? " > " :
+                        IS_BEFORE_NOW.matches(methodType) ? " < " : IS_EQUAL_NOW.matches(methodType) ? " == " : null;
                 if (nowOperator != null) {
                     return migrateNowReference(m, receiverType, bound, nowOperator);
                 }
-                if (isMillisComparison(m.getMethodType())) {
-                    return migrateMillisReference(m, receiverType, bound);
+                String millisOperator = IS_AFTER_LONG.matches(methodType) ? " > " :
+                        IS_BEFORE_LONG.matches(methodType) ? " < " : IS_EQUAL_LONG.matches(methodType) ? " == " : null;
+                if (millisOperator != null) {
+                    return migrateMillisReference(m, receiverType, bound, millisOperator);
                 }
-                if (COMPARE_TO.matches(m.getMethodType())) {
+                if (COMPARE_TO.matches(methodType)) {
                     return migrateCompareToReference(m, receiverType, bound);
                 }
-                if (!bound && GET_MILLIS.matches(m.getMethodType()) && function != null &&
+                if (!bound && GET_MILLIS.matches(methodType) && function != null &&
                         TypeUtils.isOfClassType(receiver.getType(), "org.joda.time.DateTime") &&
                         !function.getTypeParameters().isEmpty() &&
                         TypeUtils.isOfClassType(function.getTypeParameters().get(0), "org.joda.time.DateTime")) {
                     return migrateEpochMillisReference(m, function, memberRef);
                 }
                 return m;
-            }
-
-            private @Nullable String nowOperator(JavaType.@Nullable Method method) {
-                return IS_AFTER_NOW.matches(method) ? " > " :
-                        IS_BEFORE_NOW.matches(method) ? " < " : IS_EQUAL_NOW.matches(method) ? " == " : null;
             }
 
             private J migrateNowReference(J.MemberReference reference, String receiverType, boolean bound, String operator) {
@@ -272,13 +264,11 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                 return rewritten;
             }
 
-            private J migrateMillisReference(J.MemberReference reference, String receiverType, boolean bound) {
+            private J migrateMillisReference(J.MemberReference reference, String receiverType, boolean bound, String operator) {
                 String receiver = VariableNameUtils.generateVariableName("dateTime", getCursor(),
                         VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
                 String millis = VariableNameUtils.generateVariableName("millis", getCursor(),
                         VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
-                String operator = IS_AFTER_LONG.matches(reference.getMethodType()) ? " > " :
-                        IS_BEFORE_LONG.matches(reference.getMethodType()) ? " < " : " == ";
                 String comparison = epochMillis(receiver, receiverType) + operator + millis;
                 if (bound) {
                     return captureReference(reference, receiverType, receiver, "java.util.function.LongPredicate",
