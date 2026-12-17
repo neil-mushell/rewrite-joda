@@ -82,11 +82,14 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
               import java.time.Duration;
               import java.time.Instant;
               import java.time.ZonedDateTime;
-              import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
               import java.time.temporal.ChronoUnit;
               import java.util.Comparator;
               import java.util.Date;
-              
+              import java.util.Locale;
+
               class A {
                   public void foo() {
                       ZonedDateTime.now().equals(ZonedDateTime.now());
@@ -106,7 +109,7 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
                       Date.from(ZonedDateTime.now().toInstant());
                       ZonedDateTime.now().toInstant();
                       ZonedDateTime.now().toString();
-                      ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"));
+                      ZonedDateTime.now().format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss").toFormatter(Locale.getDefault()));
                   }
               }
               """

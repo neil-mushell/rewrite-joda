@@ -104,14 +104,17 @@ class JodaDateTimeToJavaTimeTest implements RewriteTest {
                       DateTime.now();
                       DateTime.now(DateTimeZone.forTimeZone(TimeZone.getTimeZone("America/New_York")));
                       DateTime.parse("2024-09-30T23:03:00.000Z");
-                      DateTime.parse("2024-09-30 23:03", DateTimeFormat.forPattern("yyyy-MM-dd HH:mm"));
+                      DateTime.parse("2024-09-30 23:03:00", DateTimeFormat.forPattern("yyyy-MM-dd HH:mm:ss").withZoneUTC());
                   }
               }
               """,
             """
-              import java.time.ZoneId;
+              import java.time.ZoneOffset;
               import java.time.ZonedDateTime;
-              import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
               import java.util.TimeZone;
 
               class A {
@@ -119,7 +122,7 @@ class JodaDateTimeToJavaTimeTest implements RewriteTest {
                       ZonedDateTime.now();
                       ZonedDateTime.now(TimeZone.getTimeZone("America/New_York").toZoneId());
                       ZonedDateTime.parse("2024-09-30T23:03:00.000Z");
-                      ZonedDateTime.parse("2024-09-30 23:03", DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneId.systemDefault()));
+                      ZonedDateTime.parse("2024-09-30 23:03:00", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd HH:mm:ss").toFormatter(Locale.getDefault()).withZone(ZoneOffset.UTC));
                   }
               }
               """

@@ -45,45 +45,27 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
         rewriteRun(
           java(
             """
-              import org.joda.time.format.DateTimeFormat;
-
               class A {
                   public void foo() {
-                      DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
-                      DateTimeFormat.shortDate();
-                      DateTimeFormat.mediumDate();
-                      DateTimeFormat.longDate();
-                      DateTimeFormat.fullDate();
-                      DateTimeFormat.shortTime();
-                      DateTimeFormat.mediumTime();
-                      DateTimeFormat.longTime();
-                      DateTimeFormat.fullTime();
-                      DateTimeFormat.shortDateTime();
-                      DateTimeFormat.mediumDateTime();
-                      DateTimeFormat.longDateTime();
-                      DateTimeFormat.fullDateTime();
+                      org.joda.time.format.DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
+                      org.joda.time.format.DateTimeFormat.shortTime();
+                      org.joda.time.format.DateTimeFormat.mediumTime();
                   }
               }
               """,
             """
               import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
               import java.time.format.FormatStyle;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
 
               class A {
                   public void foo() {
-                      DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
-                      DateTimeFormatter.ofLocalizedDate(FormatStyle.SHORT);
-                      DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM);
-                      DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG);
-                      DateTimeFormatter.ofLocalizedDate(FormatStyle.FULL);
-                      DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT);
-                      DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM);
-                      DateTimeFormatter.ofLocalizedTime(FormatStyle.LONG);
-                      DateTimeFormatter.ofLocalizedTime(FormatStyle.FULL);
-                      DateTimeFormatter.ofLocalizedDateTime(FormatStyle.SHORT, FormatStyle.SHORT);
-                      DateTimeFormatter.ofLocalizedDateTime(FormatStyle.MEDIUM, FormatStyle.MEDIUM);
-                      DateTimeFormatter.ofLocalizedDateTime(FormatStyle.LONG, FormatStyle.LONG);
-                      DateTimeFormatter.ofLocalizedDateTime(FormatStyle.FULL, FormatStyle.FULL);
+                      new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss.SSSZ").toFormatter(Locale.getDefault());
+                      DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT).withLocale(Locale.getDefault());
+                      DateTimeFormatter.ofLocalizedTime(FormatStyle.MEDIUM).withLocale(Locale.getDefault());
                   }
               }
               """
@@ -99,59 +81,29 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
             """
               import org.joda.time.format.DateTimeFormat;
               import org.joda.time.DateTime;
-              import org.joda.time.DateTimeZone;
 
               class A {
                   public void foo() {
-                      DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss").parseDateTime("2024-10-25T15:45:00");
-                      DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss").parseMillis("2024-10-25T15:45:00");
-                      DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss").print(1234567890L);
+                      DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss").withZoneUTC().parseDateTime("2024-10-25T15:45:00");
+                      DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss").withZoneUTC().parseMillis("2024-10-25T15:45:00");
                       DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss").print(new DateTime());
-                      DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss").withZone(DateTimeZone.UTC);
-                      DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss").withZoneUTC();
                   }
               }
               """,
             """
-              import java.time.Instant;
-              import java.time.ZoneId;
               import java.time.ZoneOffset;
               import java.time.ZonedDateTime;
-              import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
+              import java.util.Optional;
 
               class A {
                   public void foo() {
-                      ZonedDateTime.parse("2024-10-25T15:45:00", DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss").withZone(ZoneId.systemDefault()));
-                      ZonedDateTime.parse("2024-10-25T15:45:00", DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss").withZone(ZoneId.systemDefault())).toInstant().toEpochMilli();
-                      ZonedDateTime.ofInstant(Instant.ofEpochMilli(1234567890L), ZoneId.systemDefault()).format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"));
-                      ZonedDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss"));
-                      DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss").withZone(ZoneOffset.UTC);
-                      DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss").withZone(ZoneOffset.UTC);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void migrateClassesWithFqn() {
-        // language=java
-        rewriteRun(
-          java(
-            """
-              class A {
-                  public void foo() {
-                      org.joda.time.format.DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
-                  }
-              }
-              """,
-            """
-              import java.time.format.DateTimeFormatter;
-
-              class A {
-                  public void foo() {
-                      DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
+                      ZonedDateTime.parse("2024-10-25T15:45:00", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss").toFormatter(Locale.getDefault()).withZone(ZoneOffset.UTC));
+                      ZonedDateTime.parse("2024-10-25T15:45:00", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss").toFormatter(Locale.getDefault()).withZone(ZoneOffset.UTC)).toInstant().toEpochMilli();
+                      new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss").toFormatter(Locale.getDefault()).format(Optional.ofNullable(ZonedDateTime.now()).orElseGet(ZonedDateTime::now));
                   }
               }
               """
@@ -171,7 +123,7 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
 
               class A {
                   DateTimeFormatter f() {
-                      return DateTimeFormat.forPattern("dd/MM/YYYY HH:mm:ss ZZ [ZZZ]");
+                      return DateTimeFormat.forPattern("dd/MM/YYYY HH:mm:ss ZZ []{}#");
                   }
 
                   String print(DateTime dt) {
@@ -182,14 +134,18 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
             """
               import java.time.ZonedDateTime;
               import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
 
               class A {
                   DateTimeFormatter f() {
-                      return DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm:ss xxx '['VV']'");
+                      return new DateTimeFormatterBuilder().appendPattern("dd/MM/").appendValue(ChronoField.YEAR_OF_ERA, 4, 9, SignStyle.NOT_NEGATIVE).appendPattern(" HH:mm:ss xxx' []{}#'").toFormatter(Locale.getDefault());
                   }
 
                   String print(ZonedDateTime dt) {
-                      return dt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+                      return dt.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR_OF_ERA, 4, 9, SignStyle.NOT_NEGATIVE).appendPattern("-MM-dd").toFormatter(Locale.getDefault()));
                   }
               }
               """
@@ -220,21 +176,21 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               """,
             """
               import java.time.ZonedDateTime;
-              import java.time.format.DateTimeFormatter;
               import java.time.format.DateTimeFormatterBuilder;
               import java.time.format.SignStyle;
               import java.time.temporal.ChronoField;
+              import java.util.Locale;
 
               class A {
                   static final String DAY = "yyyy-MM-dd";
                   static final String YEAR_OF_ERA = "YYYY-MM-dd";
 
                   String displayDay(ZonedDateTime date) {
-                      return date.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd").toFormatter());
+                      return date.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd").toFormatter(Locale.getDefault()));
                   }
 
                   String displayYearOfEra(ZonedDateTime date) {
-                      return date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+                      return date.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR_OF_ERA, 4, 9, SignStyle.NOT_NEGATIVE).appendPattern("-MM-dd").toFormatter(Locale.getDefault()));
                   }
               }
               """
@@ -268,6 +224,10 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               """,
             """
               import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
 
               class A {
                   static final String YEAR = "YYYY";
@@ -276,11 +236,11 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
 
                   DateTimeFormatter formatter() {
                       String localPattern = "yyyy-MM-dd";
-                      return DateTimeFormatter.ofPattern(localPattern);
+                      return new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd").toFormatter(Locale.getDefault());
                   }
 
                   DateTimeFormatter qualified() {
-                      return DateTimeFormatter.ofPattern("yyyy-MM-dd");
+                      return new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR_OF_ERA, 4, 9, SignStyle.NOT_NEGATIVE).appendPattern("-MM-dd").toFormatter(Locale.getDefault());
                   }
               }
               """
@@ -305,12 +265,15 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               """,
             """
               import java.time.ZonedDateTime;
-              import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
 
               class A {
                   String print(ZonedDateTime date) {
                       String pattern = "YYYY-MM-dd";
-                      return date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd"));
+                      return date.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR_OF_ERA, 4, 9, SignStyle.NOT_NEGATIVE).appendPattern("-MM-dd").toFormatter(Locale.getDefault()));
                   }
               }
               """
@@ -335,10 +298,14 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               """,
             """
               import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
 
               class Formatters {
                   DateTimeFormatter formatter() {
-                      return DateTimeFormatter.ofPattern("yyyy-MM-dd");
+                      return new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR_OF_ERA, 4, 9, SignStyle.NOT_NEGATIVE).appendPattern("-MM-dd").toFormatter(Locale.getDefault());
                   }
               }
               """
@@ -373,12 +340,14 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               """,
             """
               import java.time.format.DateTimeFormatter;
-
-              import static p.Patterns.DATE;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
 
               class Formatters {
                   DateTimeFormatter formatter() {
-                      return DateTimeFormatter.ofPattern(DATE);
+                      return new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd").toFormatter(Locale.getDefault());
                   }
               }
               """
@@ -412,10 +381,14 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               """,
             """
               import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
 
               class A {
                   private static String pattern = "yyyy-MM-dd";
-                  private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern(pattern);
+                  private static final DateTimeFormatter FORMAT = new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd").toFormatter(Locale.getDefault());
               }
               """
           )
@@ -471,9 +444,19 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
             """
               import org.joda.time.DateTime;
 
+              import java.util.Locale;
+
               class A {
                   String print(DateTime value) {
                       return value.toString((String) null);
+                  }
+
+                  String printWithLocale(DateTime value) {
+                      return value.toString(null, locale());
+                  }
+
+                  Locale locale() {
+                      return Locale.FRANCE;
                   }
               }
               """,
@@ -482,10 +465,20 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               import java.time.format.DateTimeFormatterBuilder;
               import java.time.format.SignStyle;
               import java.time.temporal.ChronoField;
+              import java.util.Locale;
+              import java.util.Optional;
 
               class A {
                   String print(ZonedDateTime value) {
-                      return value.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss.SSSXXXXX").toFormatter());
+                      return value.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss.SSSXXXXX").toFormatter(Locale.ROOT));
+                  }
+
+                  String printWithLocale(ZonedDateTime value) {
+                      return value.format(new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss.SSSXXXXX").toFormatter(Optional.ofNullable(locale()).orElse(Locale.ROOT)));
+                  }
+
+                  Locale locale() {
+                      return Locale.FRANCE;
                   }
               }
               """
@@ -495,11 +488,81 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
 
     @Test
     void translatePatternLetters() {
-        assertThat(JodaFormatterToJavaTime.translatePattern("dd/MM/YYYY HH:mm:ss ZZ [ZZZ]")).isEqualTo("dd/MM/yyyy HH:mm:ss xxx '['VV']'");
-        assertThat(JodaFormatterToJavaTime.translatePattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ")).isEqualTo("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
+        assertThat(JodaFormatterToJavaTime.translatePattern("dd/MM/YYYY HH:mm:ss ZZ []{}#")).isEqualTo("dd/MM/yyyy HH:mm:ss xxx' []{}#'");
+        assertThat(JodaFormatterToJavaTime.translatePattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ")).isEqualTo("uuuu-MM-dd'T'HH:mm:ss.SSSZ");
         assertThat(JodaFormatterToJavaTime.translatePattern("EEEEE, MMMMM d")).isEqualTo("EEEE, MMMM d");
         assertThat(JodaFormatterToJavaTime.translatePattern("HH:mm:sss")).isNull();
         assertThat(JodaFormatterToJavaTime.translatePattern("xxxx-'W'ww-e")).isNull();
+        assertThat(JodaFormatterToJavaTime.translatePattern("GGGG yyyy")).isEqualTo("G uuuu");
+        assertThat(JodaFormatterToJavaTime.translatePattern("yyyy''MM")).isEqualTo("uuuu''MM");
+        assertThat(JodaFormatterToJavaTime.translatePattern("")).isNull();
+        assertThat(JodaFormatterToJavaTime.translatePattern("HH:mm:ss.SSSS")).isNull();
+        assertThat(JodaFormatterToJavaTime.translatePattern("HH:mm zzzz")).isNull();
+    }
+
+    @Test
+    void preserveFormatterEvaluationOrderAndNullablePrintArguments() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.Instant;
+              import org.joda.time.LocalDate;
+              import org.joda.time.format.DateTimeFormat;
+              import org.joda.time.format.DateTimeFormatter;
+
+              class A {
+                  DateTimeFormatter formatter() {
+                      return DateTimeFormat.forPattern("MM");
+                  }
+
+                  long millis() {
+                      return 0L;
+                  }
+
+                  String printMillis() {
+                      return formatter().print(millis());
+                  }
+
+                  String printInstant(Instant instant) {
+                      return formatter().print(instant);
+                  }
+
+                  String printPartial(LocalDate date) {
+                      return DateTimeFormat.forPattern("MM").print(date);
+                  }
+              }
+              """,
+            """
+              import java.time.*;
+              import java.time.format.DateTimeFormatter;
+              import java.util.Locale;
+              import java.util.Optional;
+
+              class A {
+                  DateTimeFormatter formatter() {
+                      return DateTimeFormatter.ofPattern("MM", Locale.getDefault());
+                  }
+
+                  long millis() {
+                      return 0L;
+                  }
+
+                  String printMillis() {
+                      return formatter().format(ZonedDateTime.ofInstant(Instant.ofEpochMilli(millis()), ZoneId.systemDefault()));
+                  }
+
+                  String printInstant(Instant instant) {
+                      return formatter().format(Optional.ofNullable(instant).map(instantValue -> instantValue.atZone(ZoneOffset.UTC)).orElseGet(ZonedDateTime::now));
+                  }
+
+                  String printPartial(LocalDate date) {
+                      return DateTimeFormatter.ofPattern("MM", Locale.getDefault()).format(Optional.ofNullable(date).orElseThrow(() -> new IllegalArgumentException("The partial must not be null")));
+                  }
+              }
+              """
+          )
+        );
     }
 
     @Test
@@ -519,67 +582,15 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               """,
             """
               import java.time.ZonedDateTime;
-              import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
+              import java.util.Optional;
 
               class A {
                   String print(ZonedDateTime dt) {
-                      return dt.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSXXX"));
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void parseWithFormatters() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import org.joda.time.DateTime;
-              import org.joda.time.LocalDate;
-              import org.joda.time.format.DateTimeFormat;
-              import org.joda.time.format.DateTimeFormatter;
-
-              class A {
-                  private static final DateTimeFormatter FORMAT = DateTimeFormat.forPattern("yyyy-MM-dd HH:mm");
-                  private static final DateTimeFormatter UTC_FORMAT = DateTimeFormat.forPattern("yyyy-MM-dd HH:mm").withZoneUTC();
-
-                  LocalDate localDate(String s) {
-                      return FORMAT.parseLocalDate(s);
-                  }
-
-                  DateTime dateTime(String s) {
-                      return FORMAT.parseDateTime(s);
-                  }
-
-                  DateTime utc(String s) {
-                      return UTC_FORMAT.parseDateTime(s);
-                  }
-              }
-              """,
-            """
-              import java.time.LocalDate;
-              import java.time.ZoneId;
-              import java.time.ZoneOffset;
-              import java.time.ZonedDateTime;
-              import java.time.format.DateTimeFormatter;
-
-              class A {
-                  private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
-                  private static final DateTimeFormatter UTC_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(ZoneOffset.UTC);
-
-                  LocalDate localDate(String s) {
-                      return LocalDate.parse(s, FORMAT);
-                  }
-
-                  ZonedDateTime dateTime(String s) {
-                      return ZonedDateTime.parse(s, FORMAT.withZone(ZoneId.systemDefault()));
-                  }
-
-                  ZonedDateTime utc(String s) {
-                      return ZonedDateTime.parse(s, UTC_FORMAT);
+                      return new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss.SSSXXXXX").toFormatter(Locale.ROOT).format(Optional.ofNullable(dt).orElseGet(ZonedDateTime::now));
                   }
               }
               """
@@ -594,28 +605,101 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
           java(
             """
               import org.joda.time.DateTime;
+              import org.joda.time.DateTimeZone;
               import org.joda.time.format.DateTimeFormat;
-              import org.joda.time.format.DateTimeFormatter;
 
               class A {
-                  static final DateTimeFormatter FMT = DateTimeFormat.forPattern("yyyy-MM-dd");
+                  private static final String PATTERN = "yyyy-MM-dd";
 
-                  DateTime parse(String s) {
-                      return FMT.parseDateTime(s);
+                  DateTime parse() {
+                      return DateTimeFormat.forPattern(PATTERN).withZone(DateTimeZone.UTC).parseDateTime("2024-02-29");
                   }
               }
               """,
             """
               import java.time.LocalDate;
-              import java.time.ZoneId;
+              import java.time.ZoneOffset;
               import java.time.ZonedDateTime;
-              import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
 
               class A {
-                  static final DateTimeFormatter FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd");
+                  private static final String PATTERN = "yyyy-MM-dd";
 
-                  ZonedDateTime parse(String s) {
-                      return LocalDate.parse(s, FMT).atStartOfDay(ZoneId.systemDefault());
+                  ZonedDateTime parse() {
+                      return LocalDate.parse("2024-02-29", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd").toFormatter(Locale.getDefault()).withZone(ZoneOffset.UTC)).atStartOfDay(ZoneOffset.UTC);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateCanonicalLocalParserLiterals() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import org.joda.time.LocalDate;
+              import org.joda.time.LocalDateTime;
+              import org.joda.time.LocalTime;
+              import org.joda.time.format.DateTimeFormat;
+              import org.joda.time.format.ISODateTimeFormat;
+
+              class A {
+                  LocalDate date() {
+                      return ISODateTimeFormat.date().parseLocalDate("2024-02-29");
+                  }
+
+                  LocalDateTime dateTime() {
+                      return ISODateTimeFormat.dateHourMinuteSecond().parseLocalDateTime("2024-02-29T12:34:56");
+                  }
+
+                  LocalDateTime minute() {
+                      return ISODateTimeFormat.dateHourMinute().parseLocalDateTime("2024-02-29T12:34");
+                  }
+
+                  LocalDateTime millis() {
+                      return ISODateTimeFormat.dateHourMinuteSecondMillis().parseLocalDateTime("2024-02-29T12:34:56.007");
+                  }
+
+                  LocalTime time() {
+                      return DateTimeFormat.forPattern("HH:mm").parseLocalTime("12:34");
+                  }
+              }
+              """,
+            """
+              import java.time.LocalDate;
+              import java.time.LocalDateTime;
+              import java.time.LocalTime;
+              import java.time.format.DateTimeFormatter;
+              import java.time.format.DateTimeFormatterBuilder;
+              import java.time.format.SignStyle;
+              import java.time.temporal.ChronoField;
+              import java.util.Locale;
+
+              class A {
+                  LocalDate date() {
+                      return LocalDate.parse("2024-02-29", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd").toFormatter(Locale.ROOT));
+                  }
+
+                  LocalDateTime dateTime() {
+                      return LocalDateTime.parse("2024-02-29T12:34:56", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss").toFormatter(Locale.ROOT));
+                  }
+
+                  LocalDateTime minute() {
+                      return LocalDateTime.parse("2024-02-29T12:34", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm").toFormatter(Locale.ROOT));
+                  }
+
+                  LocalDateTime millis() {
+                      return LocalDateTime.parse("2024-02-29T12:34:56.007", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss.SSS").toFormatter(Locale.ROOT));
+                  }
+
+                  LocalTime time() {
+                      return LocalTime.parse("12:34", DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault()));
                   }
               }
               """
@@ -625,6 +709,131 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
 
     @Nested
     class NoChange {
+
+        @Test
+        void doNotChangePartialsWithMissingPrintFields() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.LocalDate;
+                  import org.joda.time.format.DateTimeFormat;
+
+                  class A {
+                      String print(LocalDate date) {
+                          return date.toString("yyyy-MM-dd HH");
+                      }
+                  }
+                  """
+              ),
+              //language=java
+              java(
+                """
+                  import org.joda.time.LocalDate;
+                  import org.joda.time.format.DateTimeFormat;
+
+                  class B {
+                      String print(LocalDate date) {
+                          return DateTimeFormat.forPattern("HH").print(date);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeNamedEmptyPattern() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTime;
+
+                  class A {
+                      static final String PATTERN = "";
+
+                      String print(DateTime date) {
+                          return date.toString(PATTERN);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeInvalidInlineDateAndTime() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.format.DateTimeFormat;
+                  import org.joda.time.format.ISODateTimeFormat;
+
+                  class A {
+                      void parse() {
+                          DateTimeFormat.forPattern("yyyy-MM-dd").withZoneUTC().parseDateTime("2024-02-30");
+                          DateTimeFormat.forPattern("HH:mm:ss").parseLocalTime("24:00:00");
+                          ISODateTimeFormat.date().parseLocalDate("2024-02-30");
+                          ISODateTimeFormat.dateHourMinute().parseLocalDateTime("");
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeLocalizedDateAndZoneStyles() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.format.DateTimeFormat;
+
+                  class A {
+                      void print() {
+                          DateTimeFormat.shortDate().print(0L);
+                          DateTimeFormat.fullTime().print(0L);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void leaveRuntimeParsingThroughFormatterAliasesOnJoda() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTime;
+                  import org.joda.time.LocalDate;
+                  import org.joda.time.format.DateTimeFormat;
+                  import org.joda.time.format.DateTimeFormatter;
+
+                  class A {
+                      private static final DateTimeFormatter FORMAT = DateTimeFormat.forPattern("yyyy-MM-dd HH:mm");
+                      private static final DateTimeFormatter UTC_FORMAT = DateTimeFormat.forPattern("yyyy-MM-dd HH:mm").withZoneUTC();
+
+                      LocalDate localDate(String s) {
+                          return FORMAT.parseLocalDate(s);
+                      }
+
+                      DateTime dateTime(String s) {
+                          return FORMAT.parseDateTime(s);
+                      }
+
+                      DateTime utc(String s) {
+                          return UTC_FORMAT.parseDateTime(s);
+                      }
+                  }
+                  """
+              )
+            );
+        }
 
         @Test
         void leaveNamedDateValidatorOnJodaUntilInvalidDatesAndExceptionsArePreserved() {
@@ -644,6 +853,71 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
                           } catch (IllegalArgumentException e) {
                               return false;
                           }
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void leaveLocalDateParserWithNamedPatternOnJoda() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.LocalDate;
+                  import org.joda.time.format.DateTimeFormat;
+
+                  class Parser {
+                      private static final String PATTERN = "yyyy-MM-dd";
+
+                      LocalDate parse(String text) {
+                          return DateTimeFormat.forPattern(PATTERN).parseLocalDate(text);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void leaveLocalDateTimeParserWithNamedPatternOnJoda() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.LocalDateTime;
+                  import org.joda.time.format.DateTimeFormat;
+                  import org.joda.time.format.DateTimeFormatter;
+
+                  class Parser {
+                      private static final String PATTERN = "yyyy-MM-dd HH:mm:ss";
+                      private static final DateTimeFormatter FORMAT = DateTimeFormat.forPattern(PATTERN).withZoneUTC();
+
+                      LocalDateTime parse(String text) {
+                          return FORMAT.parseLocalDateTime(text);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void leaveLocalTimeParserWithNamedPatternOnJoda() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.LocalTime;
+                  import org.joda.time.format.DateTimeFormat;
+
+                  class Parser {
+                      private static final String PATTERN = "HH:mm:ss";
+
+                      LocalTime parse(String text) {
+                          return DateTimeFormat.forPattern(PATTERN).parseLocalTime(text);
                       }
                   }
                   """
