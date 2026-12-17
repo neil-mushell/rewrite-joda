@@ -26,8 +26,8 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
-import org.openrewrite.java.ShortenFullyQualifiedTypeReferences;
 import org.openrewrite.java.search.UsesType;
+import org.openrewrite.java.service.ImportService;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
@@ -38,9 +38,11 @@ import org.openrewrite.java.tree.TypeUtils;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
-import java.util.function.Function;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Function;
+import java.util.stream.Stream;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -218,18 +220,10 @@ public class JodaFormatterToJavaTime extends Recipe {
                     }
                     String receiver = "java.time.Instant".equals(receiverType) ?
                             "#{any(java.time.Instant)}.atZone(java.time.ZoneOffset.UTC)" : "#{any(" + receiverType + ")}";
-                    JavaTemplate template = JavaTemplate.builder(receiver + ".format(" + formatter + ")").build();
-                    J rewritten;
-                    if (retainPattern) {
-                        rewritten = withLocale ?
-                                template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), pattern, m.getArguments().get(1)) :
-                                template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), pattern);
-                    } else {
-                        rewritten = withLocale ?
-                                template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect(), m.getArguments().get(1)) :
-                                template.apply(getCursor(), m.getCoordinates().replace(), m.getSelect());
-                    }
-                    doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                    J rewritten = JavaTemplate.apply(receiver + ".format(" + formatter + ")", getCursor(), m.getCoordinates().replace(),
+                            Stream.of(m.getSelect(), retainPattern ? pattern : null, withLocale ? m.getArguments().get(1) : null)
+                                    .filter(Objects::nonNull).toArray());
+                    doAfterVisit(service(ImportService.class).shortenFullyQualifiedTypeReferencesIn(rewritten));
                     return rewritten;
                 }
                 if (PARTIAL_TO_STRING_FORMATTER.matches(method) && javaType(m.getSelect()) != null) {
@@ -259,10 +253,8 @@ public class JodaFormatterToJavaTime extends Recipe {
                     default:
                         return method;
                 }
-                J rewritten = JavaTemplate.builder("#{any(" + receiverType + ")}.format(" + formatter + ".toFormatter())")
-                        .build()
-                        .apply(getCursor(), method.getCoordinates().replace(), method.getSelect());
-                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                J rewritten = JavaTemplate.apply("#{any(" + receiverType + ")}.format(" + formatter + ".toFormatter())", getCursor(), method.getCoordinates().replace(), method.getSelect());
+                doAfterVisit(service(ImportService.class).shortenFullyQualifiedTypeReferencesIn(rewritten));
                 return rewritten;
             }
 
