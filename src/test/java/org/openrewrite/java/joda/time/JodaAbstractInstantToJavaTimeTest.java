@@ -345,6 +345,105 @@ class JodaAbstractInstantToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void preserveMillisecondComparisonsInLambdasWithInheritedFunctionalMethods() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.function.Consumer;
+              import java.util.function.Predicate;
+              import java.util.function.ToIntFunction;
+              import org.joda.time.DateTime;
+
+              class A {
+                  interface Order extends ToIntFunction<DateTime> {}
+                  interface Before extends Predicate<DateTime> {}
+                  interface Check extends Consumer<DateTime> {}
+
+                  Order order(DateTime left) {
+                      return right -> left.compareTo(right);
+                  }
+
+                  Before before() {
+                      return left -> left.isBefore(DateTime.now());
+                  }
+
+                  Check check() {
+                      return left -> left.isBefore(DateTime.now());
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Comparator;
+              import java.util.function.Consumer;
+              import java.util.function.Predicate;
+              import java.util.function.ToIntFunction;
+
+              class A {
+                  interface Order extends ToIntFunction<ZonedDateTime> {}
+                  interface Before extends Predicate<ZonedDateTime> {}
+                  interface Check extends Consumer<ZonedDateTime> {}
+
+                  Order order(ZonedDateTime left) {
+                      return right -> Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(left, right);
+                  }
+
+                  Before before() {
+                      return left -> (Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(left, ZonedDateTime.now()) < 0);
+                  }
+
+                  Check check() {
+                      return left -> Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(left, ZonedDateTime.now());
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void keepBooleanInvocationWhenFunctionalMethodIsUnclear() {
+        rewriteRun(
+          //language=java
+          java(
+            """
+              import java.util.function.Predicate;
+              import org.joda.time.DateTime;
+
+              class A {
+                  interface Before extends Predicate<DateTime> {
+                      boolean equals(Object other);
+                  }
+
+                  Before before() {
+                      return date -> date.isBefore(DateTime.now());
+                  }
+              }
+              """,
+            """
+              import java.time.Instant;
+              import java.time.ZonedDateTime;
+              import java.util.Comparator;
+              import java.util.Objects;
+              import java.util.function.Predicate;
+
+              class A {
+                  interface Before extends Predicate<ZonedDateTime> {
+                      boolean equals(Object other);
+                  }
+
+                  Before before() {
+                      return date -> Objects.equals(Comparator.comparing(Instant::from, Comparator.comparingLong(Instant::toEpochMilli)).compare(date, ZonedDateTime.now()) < 0, true);
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void keepComparisonTypesQualifiedWhenShadowed() {
         rewriteRun(
           //language=java

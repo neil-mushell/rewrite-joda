@@ -38,6 +38,7 @@ import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.ArrayDeque;
 import java.util.Deque;
+import java.util.Iterator;
 
 import static java.util.Collections.singletonList;
 
@@ -166,12 +167,17 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                               Expression select, Expression value) {
                 // Evaluate both operands before dereferencing the receiver.
                 String compare = EPOCH_MILLIS_COMPARATOR + ".compare(" + receiver + ", " + argument + ")";
-                Boolean discarded = isResultDiscarded();
-                if (discarded == null) {
-                    return method;
+                String code = compare;
+                if (operator != null) {
+                    Boolean discarded = isResultDiscarded();
+                    String condition = compare + operator + "0";
+                    if (discarded == null) {
+                        // A boolean-returning invocation works in both value and void lambda bodies.
+                        code = "java.util.Objects.equals(" + condition + ", true)";
+                    } else if (!discarded) {
+                        code = "(" + condition + ")";
+                    }
                 }
-                // A comparison operator can't stand as a statement, and the call alone keeps the operands' side effects.
-                String code = operator == null || discarded ? compare : "(" + compare + operator + "0)";
                 J rewritten = JavaTemplate.apply(code, getCursor(), method.getCoordinates().replace(), select, value);
                 doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
                 return rewritten;
@@ -188,7 +194,8 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                         return null;
                     }
                     JavaType.Method functionalMethod = null;
-                    for (JavaType.Method candidate : functionalInterface.getMethods()) {
+                    for (Iterator<JavaType.Method> methods = functionalInterface.getVisibleMethods(); methods.hasNext(); ) {
+                        JavaType.Method candidate = methods.next();
                         if (candidate.hasFlags(Flag.Abstract) && !candidate.hasFlags(Flag.Default)) {
                             if (functionalMethod != null) {
                                 return null;
