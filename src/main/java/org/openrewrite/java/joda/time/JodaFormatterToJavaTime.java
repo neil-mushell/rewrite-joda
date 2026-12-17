@@ -34,14 +34,19 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.IdentityHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
+
+import static java.util.Collections.emptyList;
 
 @Value
 @EqualsAndHashCode(callSuper = false)
@@ -362,6 +367,13 @@ public class JodaFormatterToJavaTime extends Recipe {
                 }
             }
 
+            /// Declarations and writes of the compilation unit last resolved against, so that resolving the patterns
+            /// of many formatters walks the compilation unit once.
+            private J.@Nullable CompilationUnit indexed;
+            private final Map<JavaType.Variable, List<J.VariableDeclarations.NamedVariable>> declarations = new HashMap<>();
+            private final Map<J.VariableDeclarations.NamedVariable, Integer> declarationOrder = new IdentityHashMap<>();
+            private final Set<JavaType.Variable> written = new HashSet<>();
+
             private @Nullable Expression stableInitializer(JavaType.Variable variable) {
                 J.CompilationUnit cu = getCursor().firstEnclosing(J.CompilationUnit.class);
                 boolean privateStatic = variable.hasFlags(Flag.Private, Flag.Static);
@@ -373,37 +385,46 @@ public class JodaFormatterToJavaTime extends Recipe {
                                 !TypeUtils.isOfType(variable.getOwner(), consumer.getOwner()))) {
                     return null;
                 }
-                AtomicReference<@Nullable Expression> found = new AtomicReference<>();
-                int[] declarations = {0};
-                boolean[] written = {false};
-                boolean[] initializedBeforeUse = {false};
-                new JavaIsoVisitor<Integer>() {
-                    @Override
-                    public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable v, Integer p) {
-                        if (variable.equals(v.getVariableType())) {
-                            declarations[0]++;
-                            found.set(v.getInitializer());
+                if (indexed != cu) {
+                    indexed = cu;
+                    declarations.clear();
+                    declarationOrder.clear();
+                    written.clear();
+                    new JavaIsoVisitor<Integer>() {
+                        @Override
+                        public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable v, Integer p) {
+                            if (v.getVariableType() != null) {
+                                declarations.computeIfAbsent(v.getVariableType(), k -> new ArrayList<>()).add(v);
+                            }
+                            declarationOrder.put(v, declarationOrder.size());
+                            return super.visitVariable(v, p);
                         }
-                        if (requiresEarlierInitializer && v == enclosing) {
-                            initializedBeforeUse[0] = declarations[0] == 1;
+
+                        @Override
+                        public J.Assignment visitAssignment(J.Assignment assignment, Integer p) {
+                            JavaType.Variable target = variable(assignment.getVariable());
+                            if (target != null) {
+                                written.add(target);
+                            }
+                            return super.visitAssignment(assignment, p);
                         }
-                        return super.visitVariable(v, p);
-                    }
 
-                    @Override
-                    public J.Assignment visitAssignment(J.Assignment assignment, Integer p) {
-                        written[0] |= variable.equals(variable(assignment.getVariable()));
-                        return super.visitAssignment(assignment, p);
-                    }
-
-                    @Override
-                    public J.AssignmentOperation visitAssignmentOperation(J.AssignmentOperation assignment, Integer p) {
-                        written[0] |= variable.equals(variable(assignment.getVariable()));
-                        return super.visitAssignmentOperation(assignment, p);
-                    }
-                }.visit(cu, 0);
-                return declarations[0] == 1 && !written[0] && (!requiresEarlierInitializer || initializedBeforeUse[0]) ?
-                        found.get() : null;
+                        @Override
+                        public J.AssignmentOperation visitAssignmentOperation(J.AssignmentOperation assignment, Integer p) {
+                            JavaType.Variable target = variable(assignment.getVariable());
+                            if (target != null) {
+                                written.add(target);
+                            }
+                            return super.visitAssignmentOperation(assignment, p);
+                        }
+                    }.visit(cu, 0);
+                }
+                List<J.VariableDeclarations.NamedVariable> found = declarations.getOrDefault(variable, emptyList());
+                if (found.size() != 1 || written.contains(variable) ||
+                        requiresEarlierInitializer && declarationOrder.get(found.get(0)) > declarationOrder.getOrDefault(enclosing, -1)) {
+                    return null;
+                }
+                return found.get(0).getInitializer();
             }
 
             private @Nullable Expression initializer(Expression expression) {
