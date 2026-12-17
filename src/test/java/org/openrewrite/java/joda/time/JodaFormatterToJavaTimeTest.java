@@ -343,6 +343,7 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               }
               """
           ),
+          //language=java
           java(
             """
               class Patterns {
@@ -356,6 +357,7 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
     @Test
     void migrateStaticallyImportedInterfaceConstant() {
         rewriteRun(
+          //language=java
           java(
             """
               import org.joda.time.format.DateTimeFormat;
@@ -381,6 +383,7 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               }
               """
           ),
+          //language=java
           java(
             """
               package p;
@@ -704,6 +707,7 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
         @Test
         void doNotChangePatternComputedInAnotherFile() {
             rewriteRun(
+              //language=java
               java(
                 """
                   import org.joda.time.format.DateTimeFormat;
@@ -716,6 +720,7 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
                   }
                   """
               ),
+              //language=java
               java(
                 """
                   class Patterns {
