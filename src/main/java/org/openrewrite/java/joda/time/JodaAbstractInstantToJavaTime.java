@@ -46,8 +46,8 @@ import static java.util.Collections.singletonList;
 public class JodaAbstractInstantToJavaTime extends Recipe {
     String displayName = "Migrate Joda-Time `AbstractInstant` to Java time";
 
-    String description = "Migrates Joda-Time `AbstractInstant` method calls to their Java time equivalents, for both " +
-            "date times and instants.";
+    String description = "Migrates Joda-Time `AbstractInstant` method calls and method references to their Java time equivalents, " +
+            "for both date times and instants.";
 
     private static final MethodMatcher COMPARE_TO = new MethodMatcher("org.joda.time.ReadableInstant compareTo(org.joda.time.ReadableInstant)", true);
     private static final MethodMatcher DATE_TIME_MINUS = new MethodMatcher("org.joda.time.DateTime minus*(..)");

@@ -41,7 +41,7 @@ import java.util.List;
 public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
     String displayName = "Migrate Joda-Time `toDate` method references to Java time";
 
-    String description = "Rewrites supported `DateTime` and `Instant` references to `toDate` using `Date.from`, preserving eager receiver evaluation for bound references.";
+    String description = "Migrates `DateTime::toDate` and `Instant::toDate` method references to `Date.from`. A bound reference still evaluates its receiver when the reference is created.";
 
     private static final MethodMatcher TO_DATE = new MethodMatcher("org.joda.time.base.AbstractInstant toDate()", true);
 
