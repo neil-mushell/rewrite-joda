@@ -26,7 +26,7 @@ import org.openrewrite.java.JavaIsoVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
-import org.openrewrite.java.search.UsesType;
+import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.service.ImportService;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.Flag;
@@ -119,7 +119,13 @@ public class JodaFormatterToJavaTime extends Recipe {
     }
 
     TreeVisitor<?, ExecutionContext> getVisitor(Function<JavaType.Variable, @Nullable String> externalPatterns) {
-        return Preconditions.check(new UsesType<>("org.joda.time..*", true), new JavaVisitor<ExecutionContext>() {
+        return Preconditions.check(Preconditions.or(
+                new UsesMethod<>("org.joda.time.format..* *(..)"),
+                new UsesMethod<>(DATE_TIME_PARSE),
+                new UsesMethod<>(TO_STRING_PATTERN),
+                new UsesMethod<>(TO_STRING_PATTERN_LOCALE),
+                new UsesMethod<>(PARTIAL_TO_STRING_FORMATTER)
+        ), new JavaVisitor<ExecutionContext>() {
             @Override
             public J visitMethodInvocation(J.MethodInvocation method, ExecutionContext ctx) {
                 J.MethodInvocation m = (J.MethodInvocation) super.visitMethodInvocation(method, ctx);
