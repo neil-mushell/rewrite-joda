@@ -15,6 +15,7 @@
  */
 package org.openrewrite.java.joda.time;
 
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
@@ -241,26 +242,6 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotChangeFormattingWithMutablePattern() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import org.joda.time.DateTime;
-
-              class A {
-                  String pattern = "YYYY-MM-dd";
-
-                  String display(DateTime date) {
-                      return date.toString(pattern);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void migrateFormatterFactoriesWithKnownPatterns() {
         rewriteRun(
           //language=java
@@ -337,46 +318,6 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
     }
 
     @Test
-    void doNotChangeFormatterFactoryWithReassignedPattern() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import org.joda.time.format.DateTimeFormat;
-              import org.joda.time.format.DateTimeFormatter;
-
-              class A {
-                  DateTimeFormatter formatter(String suffix) {
-                      String pattern = "yyyy-MM-dd";
-                      pattern += suffix;
-                      return DateTimeFormat.forPattern(pattern);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeFormatterFactoryWithCallerProvidedPattern() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import org.joda.time.format.DateTimeFormat;
-              import org.joda.time.format.DateTimeFormatter;
-
-              class A {
-                  DateTimeFormatter formatter(String pattern) {
-                      return DateTimeFormat.forPattern(pattern);
-                  }
-              }
-              """
-          )
-        );
-    }
-
-    @Test
     void migratePatternDeclaredInAnotherFile() {
         rewriteRun(
           //language=java
@@ -431,24 +372,6 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               class A {
                   private static String pattern = "yyyy-MM-dd";
                   private static final DateTimeFormatter FORMAT = DateTimeFormatter.ofPattern(pattern);
-              }
-              """
-          )
-        );
-    }
-
-    @Test
-    void doNotChangeEarlierStaticReadOfAnUninitializedField() {
-        rewriteRun(
-          //language=java
-          java(
-            """
-              import org.joda.time.format.DateTimeFormat;
-              import org.joda.time.format.DateTimeFormatter;
-
-              class A {
-                  private static final DateTimeFormatter FORMAT = DateTimeFormat.forPattern(A.pattern);
-                  private static String pattern = "yyyy-MM-dd";
               }
               """
           )
@@ -654,5 +577,88 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
               """
           )
         );
+    }
+
+    @Nested
+    class NoChange {
+
+        @Test
+        void doNotChangeFormattingWithMutablePattern() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTime;
+
+                  class A {
+                      String pattern = "YYYY-MM-dd";
+
+                      String display(DateTime date) {
+                          return date.toString(pattern);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeFormatterFactoryWithReassignedPattern() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.format.DateTimeFormat;
+                  import org.joda.time.format.DateTimeFormatter;
+
+                  class A {
+                      DateTimeFormatter formatter(String suffix) {
+                          String pattern = "yyyy-MM-dd";
+                          pattern += suffix;
+                          return DateTimeFormat.forPattern(pattern);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeFormatterFactoryWithCallerProvidedPattern() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.format.DateTimeFormat;
+                  import org.joda.time.format.DateTimeFormatter;
+
+                  class A {
+                      DateTimeFormatter formatter(String pattern) {
+                          return DateTimeFormat.forPattern(pattern);
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangeEarlierStaticReadOfAnUninitializedField() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.format.DateTimeFormat;
+                  import org.joda.time.format.DateTimeFormatter;
+
+                  class A {
+                      private static final DateTimeFormatter FORMAT = DateTimeFormat.forPattern(A.pattern);
+                      private static String pattern = "yyyy-MM-dd";
+                  }
+                  """
+              )
+            );
+        }
+
     }
 }
