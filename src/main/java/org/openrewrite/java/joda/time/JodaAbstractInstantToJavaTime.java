@@ -17,6 +17,7 @@ package org.openrewrite.java.joda.time;
 
 import lombok.EqualsAndHashCode;
 import lombok.Value;
+import org.jspecify.annotations.Nullable;
 import org.openrewrite.Cursor;
 import org.openrewrite.ExecutionContext;
 import org.openrewrite.Preconditions;
@@ -25,11 +26,14 @@ import org.openrewrite.TreeVisitor;
 import org.openrewrite.java.JavaTemplate;
 import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
+import org.openrewrite.java.ShortenFullyQualifiedTypeReferences;
 import org.openrewrite.java.VariableNameUtils;
 import org.openrewrite.java.search.UsesType;
 import org.openrewrite.java.tree.Expression;
+import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
+import org.openrewrite.java.tree.Statement;
 import org.openrewrite.java.tree.TypeUtils;
 
 import java.util.ArrayDeque;
@@ -42,22 +46,58 @@ import static java.util.Collections.singletonList;
 public class JodaAbstractInstantToJavaTime extends Recipe {
     String displayName = "Migrate Joda-Time `AbstractInstant` to Java time";
 
-    String description = "Migrates Joda-Time `AbstractInstant` method calls to their Java time equivalents, for both " +
-            "date times and instants.";
+    String description = "Migrates Joda-Time `AbstractInstant` method calls and method references to their Java time equivalents, " +
+            "for both date times and instants.";
 
+    private static final MethodMatcher COMPARE_TO = new MethodMatcher("org.joda.time.ReadableInstant compareTo(org.joda.time.ReadableInstant)", true);
+    private static final MethodMatcher DATE_TIME_MINUS = new MethodMatcher("org.joda.time.DateTime minus*(..)");
+    private static final MethodMatcher DATE_TIME_NOW = new MethodMatcher("org.joda.time.DateTime now(..)");
+    private static final MethodMatcher DATE_TIME_PLUS = new MethodMatcher("org.joda.time.DateTime plus*(..)");
+    private static final MethodMatcher GET_MILLIS = new MethodMatcher("org.joda.time.base.BaseDateTime getMillis()");
+    private static final MethodMatcher GET_MILLIS_READABLE = new MethodMatcher("org.joda.time.ReadableInstant getMillis()");
+    private static final MethodMatcher INSTANT_MINUS = new MethodMatcher("org.joda.time.Instant minus(..)");
+    private static final MethodMatcher INSTANT_NOW = new MethodMatcher("org.joda.time.Instant now()");
+    private static final MethodMatcher INSTANT_PLUS = new MethodMatcher("org.joda.time.Instant plus(..)");
+    private static final MethodMatcher IS_AFTER_INSTANT = new MethodMatcher("org.joda.time.ReadableInstant isAfter(org.joda.time.ReadableInstant)", true);
     private static final MethodMatcher IS_AFTER_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isAfter(long)", true);
-    private static final MethodMatcher IS_BEFORE_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isBefore(long)", true);
-    private static final MethodMatcher IS_EQUAL_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isEqual(long)", true);
     private static final MethodMatcher IS_AFTER_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isAfterNow()", true);
+    private static final MethodMatcher IS_BEFORE_INSTANT = new MethodMatcher("org.joda.time.ReadableInstant isBefore(org.joda.time.ReadableInstant)", true);
+    private static final MethodMatcher IS_BEFORE_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isBefore(long)", true);
     private static final MethodMatcher IS_BEFORE_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isBeforeNow()", true);
+    private static final MethodMatcher IS_EQUAL_INSTANT = new MethodMatcher("org.joda.time.ReadableInstant isEqual(org.joda.time.ReadableInstant)", true);
+    private static final MethodMatcher IS_EQUAL_LONG = new MethodMatcher("org.joda.time.base.AbstractInstant isEqual(long)", true);
+    private static final MethodMatcher IS_EQUAL_NOW = new MethodMatcher("org.joda.time.base.AbstractInstant isEqualNow()", true);
+    private static final MethodMatcher REQUIRE_NON_NULL = new MethodMatcher("java.util.Objects requireNonNull(..)");
     private static final MethodMatcher TO_DATE = new MethodMatcher("org.joda.time.base.AbstractInstant toDate()", true);
-    private static final MethodMatcher TO_STRING_FORMATTER = new MethodMatcher("org.joda.time.base.AbstractInstant toString(org.joda.time.format.DateTimeFormatter)", true);
-    private static final MethodMatcher TO_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant toInstant()", true);
     private static final MethodMatcher TO_DATE_TIME = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTime()", true);
     private static final MethodMatcher TO_DATE_TIME_ISO = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTimeISO()", true);
     private static final MethodMatcher TO_DATE_TIME_ZONE = new MethodMatcher("org.joda.time.base.AbstractInstant toDateTime(org.joda.time.DateTimeZone)", true);
-    private static final MethodMatcher GET_MILLIS = new MethodMatcher("org.joda.time.base.BaseDateTime getMillis()");
-    private static final MethodMatcher GET_MILLIS_READABLE = new MethodMatcher("org.joda.time.ReadableInstant getMillis()");
+    private static final MethodMatcher TO_INSTANT = new MethodMatcher("org.joda.time.base.AbstractInstant toInstant()", true);
+    private static final MethodMatcher TO_STRING_FORMATTER = new MethodMatcher("org.joda.time.base.AbstractInstant toString(org.joda.time.format.DateTimeFormatter)", true);
+    private static final MethodMatcher ZONED_DATE_TIME_NOW = new MethodMatcher("java.time.ZonedDateTime now(..)");
+
+    private static final String EPOCH_MILLIS_COMPARATOR = "java.util.Comparator.comparing(java.time.Instant::from, " +
+            "java.util.Comparator.comparingLong(java.time.Instant::toEpochMilli))";
+
+    static boolean isReadableInstantComparison(JavaType.@Nullable Method method) {
+        return IS_AFTER_INSTANT.matches(method) || IS_BEFORE_INSTANT.matches(method) || IS_EQUAL_INSTANT.matches(method);
+    }
+
+    static boolean isKnownNonNull(Expression expression) {
+        Expression unwrapped = Expression.unwrap(expression);
+        if (unwrapped instanceof J.TypeCast) {
+            return isKnownNonNull(((J.TypeCast) unwrapped).getExpression());
+        }
+        if (unwrapped instanceof J.MethodInvocation && TO_INSTANT.matches(unwrapped)) {
+            Expression select = ((J.MethodInvocation) unwrapped).getSelect();
+            return select != null && (TypeUtils.isOfClassType(select.getType(), "org.joda.time.DateTime") ||
+                                      TypeUtils.isOfClassType(select.getType(), "org.joda.time.Instant"));
+        }
+        return unwrapped instanceof J.NewClass || DATE_TIME_NOW.matches(unwrapped) || INSTANT_NOW.matches(unwrapped) ||
+               DATE_TIME_PLUS.matches(unwrapped) || DATE_TIME_MINUS.matches(unwrapped) ||
+               INSTANT_PLUS.matches(unwrapped) || INSTANT_MINUS.matches(unwrapped) || REQUIRE_NON_NULL.matches(unwrapped) ||
+               ZONED_DATE_TIME_NOW.matches(unwrapped);
+    }
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
@@ -73,20 +113,30 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                 }
                 String receiver = isInstant ? "#{any(java.time.Instant)}" : "#{any(java.time.ZonedDateTime)}";
                 String instant = isInstant ? receiver : receiver + ".toInstant()";
-                if (IS_AFTER_LONG.matches(method)) {
-                    return replace(m, instant + ".isAfter(Instant.ofEpochMilli(#{any(long)}))", select, m.getArguments().get(0));
+                String millisComparison = IS_AFTER_LONG.matches(method) ? " > " :
+                        IS_BEFORE_LONG.matches(method) ? " < " : IS_EQUAL_LONG.matches(method) ? " == " : null;
+                if (millisComparison != null) {
+                    return compare(m, receiver, "java.time.Instant.ofEpochMilli(#{any(long)})", millisComparison, select, m.getArguments().get(0));
                 }
-                if (IS_BEFORE_LONG.matches(method)) {
-                    return replace(m, instant + ".isBefore(Instant.ofEpochMilli(#{any(long)}))", select, m.getArguments().get(0));
+                String comparison = IS_AFTER_INSTANT.matches(method) ? " > " :
+                        IS_BEFORE_INSTANT.matches(method) ? " < " : IS_EQUAL_INSTANT.matches(method) ? " == " : null;
+                boolean compareTo = COMPARE_TO.matches(method);
+                if (comparison != null || compareTo) {
+                    Expression original = method.getArguments().get(0);
+                    boolean argumentIsInstant = JodaTimeTypes.isInstant(original.getType());
+                    boolean argumentIsDateTime = JodaTimeTypes.isDateTime(original.getType());
+                    if ((argumentIsInstant || argumentIsDateTime) && (compareTo || isKnownNonNull(original))) {
+                        String argument = argumentIsInstant ? "#{any(java.time.Instant)}" : "#{any(java.time.ZonedDateTime)}";
+                        return compare(m, receiver, argument, comparison, select, m.getArguments().get(0));
+                    }
                 }
-                if (IS_EQUAL_LONG.matches(method)) {
-                    return replace(m, instant + ".equals(Instant.ofEpochMilli(#{any(long)}))", select, m.getArguments().get(0));
-                }
-                if (IS_AFTER_NOW.matches(method)) {
-                    return replace(m, receiver + ".isAfter(" + (isInstant ? "Instant" : "ZonedDateTime") + ".now())", select);
-                }
-                if (IS_BEFORE_NOW.matches(method)) {
-                    return replace(m, receiver + ".isBefore(" + (isInstant ? "Instant" : "ZonedDateTime") + ".now())", select);
+                String nowComparison = IS_AFTER_NOW.matches(method) ? "isAfter" :
+                        IS_BEFORE_NOW.matches(method) ? "isBefore" : IS_EQUAL_NOW.matches(method) ? "equals" : null;
+                if (nowComparison != null) {
+                    J rewritten = JavaTemplate.apply(instant + ".truncatedTo(java.time.temporal.ChronoUnit.MILLIS)." +
+                            nowComparison + "(java.time.Instant.ofEpochMilli(java.time.Clock.systemUTC().millis()))", getCursor(), m.getCoordinates().replace(), select);
+                    doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                    return rewritten;
                 }
                 if (TO_DATE.matches(method)) {
                     return replace(m, "Date.from(" + instant + ")", select);
@@ -112,6 +162,45 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                 return m;
             }
 
+            private J compare(J.MethodInvocation method, String receiver, String argument, @Nullable String operator,
+                              Expression select, Expression value) {
+                // Evaluate both operands before dereferencing the receiver.
+                String compare = EPOCH_MILLIS_COMPARATOR + ".compare(" + receiver + ", " + argument + ")";
+                Boolean discarded = isResultDiscarded();
+                if (discarded == null) {
+                    return method;
+                }
+                // A comparison operator can't stand as a statement, and the call alone keeps the operands' side effects.
+                String code = operator == null || discarded ? compare : "(" + compare + operator + "0)";
+                J rewritten = JavaTemplate.apply(code, getCursor(), method.getCoordinates().replace(), select, value);
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                return rewritten;
+            }
+
+            private @Nullable Boolean isResultDiscarded() {
+                Object parent = getCursor().getParentTreeCursor().getValue();
+                if (parent instanceof J.ForLoop.Control) {
+                    return ((J.ForLoop.Control) parent).getCondition() != getCursor().getValue();
+                }
+                if (parent instanceof J.Lambda) {
+                    JavaType.FullyQualified functionalInterface = TypeUtils.asFullyQualified(((J.Lambda) parent).getType());
+                    if (functionalInterface == null) {
+                        return null;
+                    }
+                    JavaType.Method functionalMethod = null;
+                    for (JavaType.Method candidate : functionalInterface.getMethods()) {
+                        if (candidate.hasFlags(Flag.Abstract) && !candidate.hasFlags(Flag.Default)) {
+                            if (functionalMethod != null) {
+                                return null;
+                            }
+                            functionalMethod = candidate;
+                        }
+                    }
+                    return functionalMethod == null ? null : functionalMethod.getReturnType() == JavaType.Primitive.Void;
+                }
+                return parent instanceof Statement && !(parent instanceof Expression) && !(parent instanceof J.Return);
+            }
+
             @Override
             public J visitMemberReference(J.MemberReference memberRef, ExecutionContext ctx) {
                 J.MemberReference m = (J.MemberReference) super.visitMemberReference(memberRef, ctx);
@@ -119,15 +208,121 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                 J.Identifier name = receiver instanceof J.FieldAccess ? ((J.FieldAccess) receiver).getName() :
                         receiver instanceof J.Identifier ? (J.Identifier) receiver : null;
                 JavaType.Parameterized function = TypeUtils.asParameterized(m.getType());
-                if (!GET_MILLIS.matches(m.getMethodType()) ||
-                        name == null || name.getFieldType() != null ||
-                        !TypeUtils.isOfClassType(receiver.getType(), "org.joda.time.DateTime") ||
-                        function == null ||
-                        function.getTypeParameters().isEmpty() ||
-                        !TypeUtils.isOfClassType(function.getTypeParameters().get(0), "org.joda.time.DateTime")) {
+                String receiverType = JodaTimeTypes.isInstant(receiver.getType()) ? "java.time.Instant" :
+                        JodaTimeTypes.isDateTime(receiver.getType()) ? "java.time.ZonedDateTime" : null;
+                if (receiverType == null) {
                     return m;
                 }
+                boolean bound = name == null || name.getFieldType() != null;
+                JavaType.Method methodType = m.getMethodType();
+                String nowOperator = IS_AFTER_NOW.matches(methodType) ? " > " :
+                        IS_BEFORE_NOW.matches(methodType) ? " < " : IS_EQUAL_NOW.matches(methodType) ? " == " : null;
+                if (nowOperator != null) {
+                    return migrateNowReference(m, receiverType, bound, nowOperator);
+                }
+                String millisOperator = IS_AFTER_LONG.matches(methodType) ? " > " :
+                        IS_BEFORE_LONG.matches(methodType) ? " < " : IS_EQUAL_LONG.matches(methodType) ? " == " : null;
+                if (millisOperator != null) {
+                    return migrateMillisReference(m, receiverType, bound, millisOperator);
+                }
+                if (COMPARE_TO.matches(methodType)) {
+                    return migrateCompareToReference(m, receiverType, bound);
+                }
+                if (!bound && GET_MILLIS.matches(methodType) && function != null &&
+                        TypeUtils.isOfClassType(receiver.getType(), "org.joda.time.DateTime") &&
+                        !function.getTypeParameters().isEmpty() &&
+                        TypeUtils.isOfClassType(function.getTypeParameters().get(0), "org.joda.time.DateTime")) {
+                    return migrateEpochMillisReference(m, function, memberRef);
+                }
+                return m;
+            }
 
+            private J migrateNowReference(J.MemberReference reference, String receiverType, boolean bound, String operator) {
+                String receiver = VariableNameUtils.generateVariableName("dateTime", getCursor(),
+                        VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
+                String comparison = epochMillis(receiver, receiverType) + operator + "java.time.Clock.systemUTC().millis()";
+                if (bound) {
+                    return captureReference(reference, receiverType, receiver, "java.util.function.BooleanSupplier",
+                            "() -> " + comparison, "getAsBoolean");
+                }
+                String predicate = "java.util.function.Predicate<" + receiverType + ">";
+                String lambda = "(" + receiverType + " " + receiver + ") -> " + comparison;
+                if (TypeUtils.isOfClassType(reference.getType(), "java.util.function.Predicate")) {
+                    J rewritten = JavaTemplate.builder(lambda)
+                            .bindType(predicate)
+                            .build()
+                            .apply(updateCursor(reference), reference.getCoordinates().replace());
+                    doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                    return rewritten;
+                }
+                J.MemberReference rewritten = JavaTemplate.builder("((" + predicate + ") " + lambda + ")::test")
+                        .bindType(predicate)
+                        .build()
+                        .apply(updateCursor(reference), reference.getCoordinates().replace());
+                rewritten = rewritten.withType(reference.getType());
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                return rewritten;
+            }
+
+            private J migrateMillisReference(J.MemberReference reference, String receiverType, boolean bound, String operator) {
+                String receiver = VariableNameUtils.generateVariableName("dateTime", getCursor(),
+                        VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
+                String millis = VariableNameUtils.generateVariableName("millis", getCursor(),
+                        VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
+                String comparison = epochMillis(receiver, receiverType) + operator + millis;
+                if (bound) {
+                    return captureReference(reference, receiverType, receiver, "java.util.function.LongPredicate",
+                            millis + " -> " + comparison, "test");
+                }
+                String predicate = "java.util.function.BiPredicate<" + receiverType + ", java.lang.Long>";
+                J.MemberReference rewritten = JavaTemplate.builder("((" + predicate + ") (" + receiver + ", " +
+                                millis + ") -> " + comparison + ")::test")
+                        .bindType(predicate)
+                        .build()
+                        .apply(updateCursor(reference), reference.getCoordinates().replace());
+                rewritten = rewritten.withType(reference.getType());
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                return rewritten;
+            }
+
+            private J migrateCompareToReference(J.MemberReference reference, String receiverType, boolean bound) {
+                if (bound) {
+                    String receiver = VariableNameUtils.generateVariableName("dateTime", getCursor(),
+                            VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
+                    String other = VariableNameUtils.generateVariableName("other", getCursor(),
+                            VariableNameUtils.GenerationStrategy.INCREMENT_NUMBER);
+                    return captureReference(reference, receiverType, receiver,
+                            "java.util.function.ToIntFunction<java.time.temporal.TemporalAccessor>",
+                            other + " -> " + EPOCH_MILLIS_COMPARATOR + ".compare(" + receiver + ", " + other + ")",
+                            "applyAsInt");
+                }
+                J.MemberReference rewritten = JavaTemplate.builder(EPOCH_MILLIS_COMPARATOR + "::compare")
+                        .bindType("java.util.Comparator<java.time.temporal.TemporalAccessor>")
+                        .build()
+                        .apply(updateCursor(reference), reference.getCoordinates().replace());
+                rewritten = rewritten.withType(reference.getType());
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                return rewritten;
+            }
+
+            private J captureReference(J.MemberReference reference, String receiverType, String receiver,
+                                       String functionType, String lambda, String methodName) {
+                J.MemberReference rewritten = JavaTemplate.builder("((java.util.function.Function<" + receiverType + ", " +
+                                functionType + ">) " + receiver + " -> " + lambda + ").apply(" +
+                                "java.util.Objects.requireNonNull(#{any(" + receiverType + ")}))::" + methodName)
+                        .bindType(functionType)
+                        .build()
+                        .apply(updateCursor(reference), reference.getCoordinates().replace(), reference.getContaining());
+                rewritten = rewritten.withType(reference.getType());
+                doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
+                return rewritten;
+            }
+
+            private String epochMillis(String receiver, String receiverType) {
+                return receiver + ("java.time.Instant".equals(receiverType) ? "" : ".toInstant()") + ".toEpochMilli()";
+            }
+
+            private J migrateEpochMillisReference(J.MemberReference m, JavaType.Parameterized function, J.MemberReference memberRef) {
                 String targetType;
                 if (TypeUtils.isOfClassType(function, "java.util.function.ToLongFunction")) {
                     targetType = "java.util.function.ToLongFunction<java.time.ZonedDateTime>";
