@@ -353,6 +353,46 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
     }
 
     @Test
+    void migrateStaticallyImportedInterfaceConstant() {
+        rewriteRun(
+          java(
+            """
+              import org.joda.time.format.DateTimeFormat;
+              import org.joda.time.format.DateTimeFormatter;
+
+              import static p.Patterns.DATE;
+
+              class Formatters {
+                  DateTimeFormatter formatter() {
+                      return DateTimeFormat.forPattern(DATE);
+                  }
+              }
+              """,
+            """
+              import java.time.format.DateTimeFormatter;
+
+              import static p.Patterns.DATE;
+
+              class Formatters {
+                  DateTimeFormatter formatter() {
+                      return DateTimeFormatter.ofPattern(DATE);
+                  }
+              }
+              """
+          ),
+          java(
+            """
+              package p;
+
+              public interface Patterns {
+                  String DATE = "yyyy-MM-dd";
+              }
+              """
+          )
+        );
+    }
+
+    @Test
     void migrateAnUnmodifiedPrivateFieldInALaterStaticInitializer() {
         rewriteRun(
           //language=java
@@ -660,5 +700,29 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
             );
         }
 
+        @Test
+        void doNotChangePatternComputedInAnotherFile() {
+            rewriteRun(
+              java(
+                """
+                  import org.joda.time.format.DateTimeFormat;
+                  import org.joda.time.format.DateTimeFormatter;
+
+                  class Formatters {
+                      DateTimeFormatter formatter() {
+                          return DateTimeFormat.forPattern(Patterns.DATE);
+                      }
+                  }
+                  """
+              ),
+              java(
+                """
+                  class Patterns {
+                      static final String DATE = String.valueOf("YYYY-MM-dd");
+                  }
+                  """
+              )
+            );
+        }
     }
 }
