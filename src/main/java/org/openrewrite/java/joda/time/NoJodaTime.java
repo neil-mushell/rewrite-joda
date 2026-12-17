@@ -218,7 +218,7 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
         final Map<String, Optional<String>> formatterPatterns = new HashMap<>();
 
         /// Source files whose formatters read a pattern from a constant of another file, checked once all are scanned.
-        final Map<Candidate, SoftReference<JavaSourceFile>> deferredFormatterMigrations = new LinkedHashMap<>();
+        final Map<Path, SoftReference<JavaSourceFile>> deferredFormatterMigrations = new LinkedHashMap<>();
         final Set<Path> reported = new HashSet<>();
         /// Hibernate type aliases of Joda-Time user types, mapped to the user type.
         final Map<String, String> jodaTypeAliases = new HashMap<>();
@@ -476,10 +476,8 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                 if (source.getTypesInUse().hasType("org.hibernate.annotations.TypeDef", false)) {
                     collectTypeDefs(source, acc.jodaTypeAliases);
                 }
-                Candidate previous = acc.candidates.remove(path);
-                if (previous != null) {
-                    acc.deferredFormatterMigrations.remove(previous);
-                }
+                acc.candidates.remove(path);
+                acc.deferredFormatterMigrations.remove(path);
 
                 Set<String> declaredTypes = new HashSet<>();
                 List<JavaType.FullyQualified> classTypes = new ArrayList<>();
@@ -529,7 +527,7 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                 }
                 scanSharedSignatures(source, candidate, declaredTypes);
                 if (source instanceof J.CompilationUnit && !checkMigration(source, candidate, acc, true, ctx)) {
-                    acc.deferredFormatterMigrations.put(candidate, new SoftReference<>(source));
+                    acc.deferredFormatterMigrations.put(path, new SoftReference<>(source));
                 }
                 acc.candidates.put(path, candidate);
                 return tree;
@@ -539,7 +537,8 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
 
     @Override
     public Collection<? extends SourceFile> generate(Accumulator acc, ExecutionContext ctx) {
-        acc.deferredFormatterMigrations.forEach((candidate, deferred) -> {
+        acc.deferredFormatterMigrations.forEach((path, deferred) -> {
+            Candidate candidate = acc.candidates.get(path);
             JavaSourceFile source = deferred.get();
             if (source == null) {
                 candidate.problems.add("Memory ran low before the formatter patterns this file reads from other source files could be checked");
@@ -559,11 +558,11 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
         try {
             Tree migrated = migrate(source, constant -> {
                 readsOtherFile.set(true);
+                if (defer) {
+                    throw new IllegalStateException("Deferred until all source files are scanned");
+                }
                 return acc.formatterPattern(source, constant);
             }, ctx);
-            if (defer && readsOtherFile.get()) {
-                return false;
-            }
             new MigrationVerifier(candidate).visit(migrated, ctx);
             if (candidate.problems.isEmpty()) {
                 candidate.scanned = new WeakReference<>(source);
@@ -574,6 +573,9 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                 }
             }
         } catch (Exception e) {
+            if (defer && readsOtherFile.get()) {
+                return false;
+            }
             candidate.problems.add("The migration failed: " + e.getMessage());
         }
         return true;
@@ -601,7 +603,8 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                 if (!(tree instanceof JavaSourceFile)) {
                     return tree;
                 }
-                Path path = ((JavaSourceFile) tree).getSourcePath();
+                JavaSourceFile source = (JavaSourceFile) tree;
+                Path path = source.getSourcePath();
                 Candidate candidate = acc.candidates.get(path);
                 if (candidate == null) {
                     return tree;
@@ -610,7 +613,6 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                 if (reasons == null) {
                     Tree migrated = candidate.migrated == null || candidate.scanned == null || candidate.scanned.get() != tree ?
                             null : candidate.migrated.get();
-                    SourceFile source = (SourceFile) tree;
                     return migrated != null ? migrated : migrate(tree, constant -> acc.formatterPattern(source, constant), ctx);
                 }
                 if (acc.reported.add(path)) {
