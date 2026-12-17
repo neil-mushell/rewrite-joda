@@ -112,7 +112,7 @@ public class JodaDateTimeConstantsToJavaTime extends Recipe {
     }
 
     /// A static field reference whose qualifier, if present, names a type.
-    private static JavaType.@Nullable Variable staticField(Expression expression, String owner) {
+    static JavaType.@Nullable Variable staticField(Expression expression, String owner) {
         J.Identifier name = null;
         if (expression instanceof J.Identifier) {
             name = (J.Identifier) expression;

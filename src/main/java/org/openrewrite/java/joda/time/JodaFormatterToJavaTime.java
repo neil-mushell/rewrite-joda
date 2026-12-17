@@ -452,10 +452,9 @@ public class JodaFormatterToJavaTime extends Recipe {
     }
 
     private static boolean isLocaleConstant(Expression expression) {
-        JavaType.Variable variable = variable(expression);
-        return variable != null && variable.hasFlags(Flag.Static, Flag.Final) &&
-                TypeUtils.isOfClassType(variable.getOwner(), "java.util.Locale") &&
-                TypeUtils.isOfClassType(variable.getType(), "java.util.Locale");
+        JavaType.Variable constant = JodaDateTimeConstantsToJavaTime.staticField(expression, "java.util.Locale");
+        return constant != null && constant.hasFlags(Flag.Static, Flag.Final) &&
+                TypeUtils.isOfClassType(constant.getType(), "java.util.Locale");
     }
 
     private static boolean isZonedDateTime(Expression expression) {
@@ -479,11 +478,7 @@ public class JodaFormatterToJavaTime extends Recipe {
     }
 
     private static String patternArgument(String translated, boolean retainPattern) {
-        return retainPattern ? "#{any(java.lang.String)}" : "\"" + escape(translated) + "\"";
-    }
-
-    private static String escape(String pattern) {
-        return pattern.replace("\\", "\\\\").replace("\"", "\\\"");
+        return retainPattern ? "#{any(java.lang.String)}" : "\"" + translated.replace("\\", "\\\\").replace("\"", "\\\"") + "\"";
     }
 
     /// Translates a Joda-Time pattern to one that means the same to `java.time`, or returns `null` when it can not
