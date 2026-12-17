@@ -480,7 +480,8 @@ public class NoJodaTime extends ScanningRecipe<NoJodaTime.Accumulator> {
                         if (JodaFormatterToJavaTime.isStaticFinalPattern(type)) {
                             Expression initializer = variable.getInitializer();
                             Object value = initializer instanceof J.Literal ? ((J.Literal) initializer).getValue() : null;
-                            Optional<String> pattern = value instanceof String ? Optional.of((String) value) : Optional.empty();
+                            Optional<String> pattern = value instanceof String && JodaFormatterToJavaTime.translatePattern((String) value) != null ?
+                                    Optional.of((String) value) : Optional.empty();
                             acc.formatterPatterns.merge(JodaFormatterToJavaTime.patternKey(type), pattern,
                                     (existing, found) -> existing.equals(found) ? existing : Optional.empty());
                         }
