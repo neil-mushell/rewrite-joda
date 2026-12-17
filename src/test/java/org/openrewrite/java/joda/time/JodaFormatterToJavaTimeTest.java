@@ -27,6 +27,7 @@ import org.openrewrite.test.RewriteTest;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
+import static org.openrewrite.java.Assertions.mavenProject;
 
 @Execution(ExecutionMode.SAME_THREAD)
 class JodaFormatterToJavaTimeTest implements RewriteTest {
@@ -721,6 +722,37 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
                       static final String DATE = String.valueOf("YYYY-MM-dd");
                   }
                   """
+              )
+            );
+        }
+
+        @Test
+        void doNotChangePatternDeclaredInAnotherProject() {
+            rewriteRun(
+              mavenProject("consumer",
+                //language=java
+                java(
+                  """
+                    import org.joda.time.format.DateTimeFormat;
+                    import org.joda.time.format.DateTimeFormatter;
+
+                    class Formatters {
+                        DateTimeFormatter formatter() {
+                            return DateTimeFormat.forPattern(Patterns.DATE);
+                        }
+                    }
+                    """
+                )
+              ),
+              mavenProject("patterns",
+                //language=java
+                java(
+                  """
+                    class Patterns {
+                        static final String DATE = "YYYY-MM-dd";
+                    }
+                    """
+                )
               )
             );
         }

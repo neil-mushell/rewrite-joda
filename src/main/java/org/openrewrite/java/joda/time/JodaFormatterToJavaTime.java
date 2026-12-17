@@ -31,7 +31,6 @@ import org.openrewrite.java.service.ImportService;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.Flag;
 import org.openrewrite.java.tree.J;
-import org.openrewrite.java.tree.JavaSourceFile;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
@@ -434,26 +433,7 @@ public class JodaFormatterToJavaTime extends Recipe {
 
     static boolean isStaticFinalPattern(JavaType.@Nullable Variable variable) {
         return variable != null && variable.hasFlags(Flag.Static, Flag.Final) &&
-                variable.getOwner() instanceof JavaType.FullyQualified && TypeUtils.isString(variable.getType());
-    }
-
-    static String patternKey(JavaType.Variable variable) {
-        return ((JavaType.FullyQualified) variable.getOwner()).getFullyQualifiedName() + "#" + variable.getName();
-    }
-
-    static boolean mayUseExternalPattern(JavaSourceFile source, Set<String> declaredTypes) {
-        if (!source.getTypesInUse().hasMethodUse(FOR_PATTERN) &&
-                !source.getTypesInUse().hasMethodUse(TO_STRING_PATTERN) &&
-                !source.getTypesInUse().hasMethodUse(TO_STRING_PATTERN_LOCALE)) {
-            return false;
-        }
-        for (JavaType.Variable variable : source.getTypesInUse().getVariables()) {
-            if (isStaticFinalPattern(variable) &&
-                    !declaredTypes.contains(((JavaType.FullyQualified) variable.getOwner()).getFullyQualifiedName())) {
-                return true;
-            }
-        }
-        return false;
+                TypeUtils.asFullyQualified(variable.getOwner()) != null && TypeUtils.isString(variable.getType());
     }
 
     private static boolean isNullLiteral(Expression expression) {
