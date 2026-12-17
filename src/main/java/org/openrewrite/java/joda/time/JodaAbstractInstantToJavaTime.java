@@ -139,10 +139,8 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                 String nowComparison = IS_AFTER_NOW.matches(method) ? "isAfter" :
                         IS_BEFORE_NOW.matches(method) ? "isBefore" : IS_EQUAL_NOW.matches(method) ? "equals" : null;
                 if (nowComparison != null) {
-                    J rewritten = JavaTemplate.builder(instant + ".truncatedTo(java.time.temporal.ChronoUnit.MILLIS)." +
-                                    nowComparison + "(java.time.Instant.ofEpochMilli(java.time.Clock.systemUTC().millis()))")
-                            .build()
-                            .apply(getCursor(), m.getCoordinates().replace(), select);
+                    J rewritten = JavaTemplate.apply(instant + ".truncatedTo(java.time.temporal.ChronoUnit.MILLIS)." +
+                            nowComparison + "(java.time.Instant.ofEpochMilli(java.time.Clock.systemUTC().millis()))", getCursor(), m.getCoordinates().replace(), select);
                     doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
                     return rewritten;
                 }
@@ -180,9 +178,7 @@ public class JodaAbstractInstantToJavaTime extends Recipe {
                         parent instanceof Statement && !(parent instanceof Expression) && !(parent instanceof J.Return))) {
                     code = "java.util.Objects.equals(" + compare + operator + "0, true)";
                 }
-                J rewritten = JavaTemplate.builder(code)
-                        .build()
-                        .apply(getCursor(), method.getCoordinates().replace(), select, value);
+                J rewritten = JavaTemplate.apply(code, getCursor(), method.getCoordinates().replace(), select, value);
                 doAfterVisit(ShortenFullyQualifiedTypeReferences.modifyOnly(rewritten));
                 return rewritten;
             }

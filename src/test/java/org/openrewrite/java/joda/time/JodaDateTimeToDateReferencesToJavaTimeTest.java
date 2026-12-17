@@ -19,6 +19,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.api.parallel.Execution;
 import org.junit.jupiter.api.parallel.ExecutionMode;
+import org.openrewrite.DocumentExample;
 import org.openrewrite.InMemoryExecutionContext;
 import org.openrewrite.java.JavaParser;
 import org.openrewrite.test.RecipeSpec;
@@ -26,10 +27,9 @@ import org.openrewrite.test.RewriteTest;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.concurrent.TimeUnit;
+import java.time.Duration;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.openrewrite.java.Assertions.java;
 
 @Execution(ExecutionMode.SAME_THREAD)
@@ -81,6 +81,7 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
         );
     }
 
+    @DocumentExample
     @Test
     void migrateUnboundDateTimeToDateReference() {
         rewriteRun(
@@ -441,8 +442,8 @@ class JodaDateTimeToDateReferencesToJavaTimeTest implements RewriteTest {
                   .redirectOutput(output.toFile())
                   .start();
                 try {
-                    assertTrue(java.waitFor(30, TimeUnit.SECONDS), "The rewritten program did not finish");
-                    assertEquals(0, java.exitValue(), Files.readString(output));
+                    assertThat(java.waitFor(Duration.ofSeconds(30))).as("The rewritten program did not finish").isTrue();
+                    assertThat(java.exitValue()).as(Files.readString(output)).isZero();
                 } finally {
                     java.destroyForcibly();
                 }
