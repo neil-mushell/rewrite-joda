@@ -27,7 +27,7 @@ import org.openrewrite.java.JavaVisitor;
 import org.openrewrite.java.MethodMatcher;
 import org.openrewrite.java.ShortenFullyQualifiedTypeReferences;
 import org.openrewrite.java.VariableNameUtils;
-import org.openrewrite.java.search.UsesType;
+import org.openrewrite.java.search.UsesMethod;
 import org.openrewrite.java.tree.Expression;
 import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
@@ -47,8 +47,7 @@ public class JodaDateTimeToDateReferencesToJavaTime extends Recipe {
 
     @Override
     public TreeVisitor<?, ExecutionContext> getVisitor() {
-        return Preconditions.check(Preconditions.or(new UsesType<>("org.joda.time.DateTime", true),
-                new UsesType<>("org.joda.time.Instant", true)), new JavaVisitor<ExecutionContext>() {
+        return Preconditions.check(new UsesMethod<>(TO_DATE), new JavaVisitor<ExecutionContext>() {
             @Override
             public J visitBlock(J.Block block, ExecutionContext ctx) {
                 J.Block b = rewriteReturnedReference(block);
