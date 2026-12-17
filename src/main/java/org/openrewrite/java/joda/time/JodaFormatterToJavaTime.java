@@ -34,15 +34,14 @@ import org.openrewrite.java.tree.J;
 import org.openrewrite.java.tree.JavaType;
 import org.openrewrite.java.tree.TypeUtils;
 
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.Deque;
 import java.util.HashMap;
-import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
-import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Function;
 import java.util.stream.Stream;
 
@@ -311,10 +310,10 @@ public class JodaFormatterToJavaTime extends Recipe {
             }
 
             private @Nullable String knownPattern(Expression expression) {
-                return knownPattern(expression, new HashSet<>());
+                return knownPattern(expression, new ArrayDeque<>());
             }
 
-            private @Nullable String knownPattern(@Nullable Expression pattern, Set<JavaType.Variable> resolving) {
+            private @Nullable String knownPattern(@Nullable Expression pattern, Deque<JavaType.Variable> resolving) {
                 Expression expression = Expression.unwrap(pattern);
                 if (expression instanceof J.Literal) {
                     Object value = ((J.Literal) expression).getValue();
@@ -327,43 +326,79 @@ public class JodaFormatterToJavaTime extends Recipe {
                     return left == null || right == null ? null : left + right;
                 }
                 JavaType.Variable variable = variable(expression);
-                if (variable == null || !resolving.add(variable)) {
+                if (variable == null || resolving.contains(variable)) {
                     return null;
                 }
-                try {
-                    if (expression instanceof J.FieldAccess) {
-                        Expression target = ((J.FieldAccess) expression).getTarget();
-                        if (!variable.hasFlags(Flag.Static, Flag.Final) || !(target instanceof J.Identifier) ||
-                                ((J.Identifier) target).getFieldType() != null ||
-                                !TypeUtils.isOfType(target.getType(), variable.getOwner())) {
-                            return null;
-                        }
+                if (expression instanceof J.FieldAccess) {
+                    JavaType.FullyQualified owner = TypeUtils.asFullyQualified(variable.getOwner());
+                    if (!variable.hasFlags(Flag.Static, Flag.Final) || owner == null ||
+                            JodaDateTimeConstantsToJavaTime.staticField(expression, owner.getFullyQualifiedName()) == null) {
+                        return null;
                     }
-                    Expression local = stableInitializer(variable);
-                    return local == null ? isStaticFinalPattern(variable) ? externalPatterns.apply(variable) : null :
-                            knownPattern(local, resolving);
+                }
+                List<J.VariableDeclarations.NamedVariable> declared = new ArrayList<>();
+                for (J.VariableDeclarations.NamedVariable v : declarationsNamed(variable.getName())) {
+                    if (variable.equals(v.getVariableType())) {
+                        declared.add(v);
+                    }
+                }
+                if (declared.isEmpty()) {
+                    return isStaticFinalPattern(variable) ? externalPatterns.apply(variable) : null;
+                }
+                Expression initializer = stableInitializer(variable, declared);
+                if (initializer == null) {
+                    return null;
+                }
+                resolving.push(variable);
+                try {
+                    return knownPattern(initializer, resolving);
                 } finally {
-                    resolving.remove(variable);
+                    resolving.pop();
                 }
             }
 
-            /// Declarations and writes of the compilation unit last resolved against, so that resolving the patterns
-            /// of many formatters walks the compilation unit once.
-            private J.@Nullable CompilationUnit indexed;
-            private final Map<JavaType.Variable, List<J.VariableDeclarations.NamedVariable>> declarations = new HashMap<>();
-            private final Map<J.VariableDeclarations.NamedVariable, Integer> declarationOrder = new IdentityHashMap<>();
-            private final Set<JavaType.Variable> written = new HashSet<>();
-
-            private @Nullable Expression stableInitializer(JavaType.Variable variable) {
-                J.CompilationUnit cu = getCursor().firstEnclosing(J.CompilationUnit.class);
-                boolean privateStatic = variable.hasFlags(Flag.Private, Flag.Static);
-                boolean requiresEarlierInitializer = privateStatic && !variable.hasFlags(Flag.Final);
-                J.VariableDeclarations.NamedVariable enclosing = getCursor().firstEnclosing(J.VariableDeclarations.NamedVariable.class);
-                JavaType.Variable consumer = enclosing == null ? null : enclosing.getVariableType();
-                if (cu == null || !privateStatic && !variable.hasFlags(Flag.Final) && !(variable.getOwner() instanceof JavaType.Method) ||
-                        requiresEarlierInitializer && (consumer == null || !consumer.hasFlags(Flag.Static) ||
-                                !TypeUtils.isOfType(variable.getOwner(), consumer.getOwner()))) {
+            private @Nullable Expression stableInitializer(JavaType.Variable variable, List<J.VariableDeclarations.NamedVariable> declared) {
+                if (declared.size() != 1 || written.contains(variable)) {
                     return null;
+                }
+                if (!variable.hasFlags(Flag.Final) && !(variable.getOwner() instanceof JavaType.Method)) {
+                    // a private static field keeps its initializer when only read by a later static field of its class
+                    J.VariableDeclarations.NamedVariable enclosing = getCursor().firstEnclosing(J.VariableDeclarations.NamedVariable.class);
+                    JavaType.Variable consumer = enclosing == null ? null : enclosing.getVariableType();
+                    if (!variable.hasFlags(Flag.Private, Flag.Static) || consumer == null || !consumer.hasFlags(Flag.Static) ||
+                            !TypeUtils.isOfType(variable.getOwner(), consumer.getOwner()) ||
+                            declarationOrder.get(declared.get(0)) > declarationOrder.getOrDefault(enclosing, -1)) {
+                        return null;
+                    }
+                }
+                return declared.get(0).getInitializer();
+            }
+
+            private @Nullable Expression initializer(Expression expression) {
+                JavaType.Variable variable = expression instanceof J.Identifier ? ((J.Identifier) expression).getFieldType() : null;
+                Expression found = null;
+                if (variable != null) {
+                    for (J.VariableDeclarations.NamedVariable v : declarationsNamed(variable.getName())) {
+                        if (v.getVariableType() != null && String.valueOf(v.getVariableType().getOwner()).equals(String.valueOf(variable.getOwner()))) {
+                            found = v.getInitializer();
+                        }
+                    }
+                }
+                return found;
+            }
+
+            /// The declarations by name, in source order, and the variables written to, of the compilation unit last
+            /// resolved against, so that resolving the patterns of many formatters walks it once. `JavaType.Variable`
+            /// overrides `equals` but not `hashCode`, so variables are compared rather than used as keys.
+            private J.@Nullable CompilationUnit indexed;
+            private final Map<String, List<J.VariableDeclarations.NamedVariable>> declarations = new HashMap<>();
+            private final Map<J.VariableDeclarations.NamedVariable, Integer> declarationOrder = new IdentityHashMap<>();
+            private final List<JavaType.@Nullable Variable> written = new ArrayList<>();
+
+            private List<J.VariableDeclarations.NamedVariable> declarationsNamed(String name) {
+                J.CompilationUnit cu = getCursor().firstEnclosing(J.CompilationUnit.class);
+                if (cu == null) {
+                    return emptyList();
                 }
                 if (indexed != cu) {
                     indexed = cu;
@@ -373,61 +408,25 @@ public class JodaFormatterToJavaTime extends Recipe {
                     new JavaIsoVisitor<Integer>() {
                         @Override
                         public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable v, Integer p) {
-                            if (v.getVariableType() != null) {
-                                declarations.computeIfAbsent(v.getVariableType(), k -> new ArrayList<>()).add(v);
-                            }
+                            declarations.computeIfAbsent(v.getSimpleName(), k -> new ArrayList<>()).add(v);
                             declarationOrder.put(v, declarationOrder.size());
                             return super.visitVariable(v, p);
                         }
 
                         @Override
                         public J.Assignment visitAssignment(J.Assignment assignment, Integer p) {
-                            JavaType.Variable target = variable(assignment.getVariable());
-                            if (target != null) {
-                                written.add(target);
-                            }
+                            written.add(variable(assignment.getVariable()));
                             return super.visitAssignment(assignment, p);
                         }
 
                         @Override
                         public J.AssignmentOperation visitAssignmentOperation(J.AssignmentOperation assignment, Integer p) {
-                            JavaType.Variable target = variable(assignment.getVariable());
-                            if (target != null) {
-                                written.add(target);
-                            }
+                            written.add(variable(assignment.getVariable()));
                             return super.visitAssignmentOperation(assignment, p);
                         }
                     }.visit(cu, 0);
                 }
-                List<J.VariableDeclarations.NamedVariable> found = declarations.getOrDefault(variable, emptyList());
-                if (found.size() != 1 || written.contains(variable) ||
-                        requiresEarlierInitializer && declarationOrder.get(found.get(0)) > declarationOrder.getOrDefault(enclosing, -1)) {
-                    return null;
-                }
-                return found.get(0).getInitializer();
-            }
-
-            private @Nullable Expression initializer(Expression expression) {
-                if (!(expression instanceof J.Identifier) || ((J.Identifier) expression).getFieldType() == null) {
-                    return null;
-                }
-                JavaType.Variable variable = ((J.Identifier) expression).getFieldType();
-                J.CompilationUnit cu = getCursor().firstEnclosing(J.CompilationUnit.class);
-                if (cu == null) {
-                    return null;
-                }
-                AtomicReference<@Nullable Expression> found = new AtomicReference<>();
-                new JavaIsoVisitor<Integer>() {
-                    @Override
-                    public J.VariableDeclarations.NamedVariable visitVariable(J.VariableDeclarations.NamedVariable v, Integer p) {
-                        if (v.getVariableType() != null && v.getSimpleName().equals(variable.getName()) &&
-                                String.valueOf(v.getVariableType().getOwner()).equals(String.valueOf(variable.getOwner()))) {
-                            found.set(v.getInitializer());
-                        }
-                        return v;
-                    }
-                }.visit(cu, 0);
-                return found.get();
+                return declarations.getOrDefault(name, emptyList());
             }
         });
     }
