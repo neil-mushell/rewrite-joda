@@ -156,10 +156,11 @@ public class JodaFormatterToJavaTime extends Recipe {
 
                 // Joda-Time fills in the formatter's zone, or the default zone, when the text has none
                 if (PARSE_DATE_TIME.matches(method) || PARSE_MILLIS.matches(method)) {
-                    return parseZoned(m, m.getArguments().get(0), m.getSelect(), PARSE_MILLIS.matches(method) ? ".toInstant().toEpochMilli()" : "");
+                    return parseZoned(m, m.getArguments().get(0), m.getSelect(), method.getSelect(),
+                            PARSE_MILLIS.matches(method) ? ".toInstant().toEpochMilli()" : "");
                 }
                 if (DATE_TIME_PARSE.matches(method)) {
-                    return parseZoned(m, m.getArguments().get(0), m.getArguments().get(1), "");
+                    return parseZoned(m, m.getArguments().get(0), m.getArguments().get(1), method.getArguments().get(1), "");
                 }
                 if (PARSE_LOCAL_DATE.matches(method) || PARSE_LOCAL_TIME.matches(method) || PARSE_LOCAL_DATE_TIME.matches(method)) {
                     String type = PARSE_LOCAL_DATE.matches(method) ? "LocalDate" : PARSE_LOCAL_TIME.matches(method) ? "LocalTime" : "LocalDateTime";
@@ -244,8 +245,10 @@ public class JodaFormatterToJavaTime extends Recipe {
             /// Joda-Time fills in the fields that the text does not have: the zone of the formatter or the default zone,
             /// and the start of the day. `java.time` only parses what is there, so the parse is only migrated when the
             /// pattern of the formatter is known.
-            private J parseZoned(J.MethodInvocation m, Expression text, @Nullable Expression formatter, String suffix) {
-                String pattern = formatter == null ? null : patternOf(formatter);
+            private J parseZoned(J.MethodInvocation m, Expression text, @Nullable Expression formatter,
+                                 @Nullable Expression originalFormatter, String suffix) {
+                // Resolving a named pattern for printing does not establish equivalent parsing behavior.
+                String pattern = originalFormatter == null ? null : patternOf(originalFormatter);
                 if (formatter == null || pattern == null || !hasLetter(pattern, "yYu") || !hasLetter(pattern, "ML") || !hasLetter(pattern, "dD")) {
                     return m;
                 }
@@ -277,8 +280,10 @@ public class JodaFormatterToJavaTime extends Recipe {
                 if (formatter instanceof J.MethodInvocation) {
                     J.MethodInvocation invocation = (J.MethodInvocation) formatter;
                     String name = invocation.getSimpleName();
-                    if (("forPattern".equals(name) || "ofPattern".equals(name)) && !invocation.getArguments().isEmpty()) {
-                        return knownPattern(invocation.getArguments().get(0));
+                    if (("forPattern".equals(name) || "ofPattern".equals(name)) &&
+                            invocation.getArguments().get(0) instanceof J.Literal) {
+                        Object value = ((J.Literal) invocation.getArguments().get(0)).getValue();
+                        return value instanceof String ? (String) value : null;
                     }
                     if (ISO.matches(invocation) && ISO_FORMATS.containsKey(name)) {
                         String code = ISO_FORMATS.get(name);

@@ -627,6 +627,52 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
     class NoChange {
 
         @Test
+        void leaveNamedDateValidatorOnJodaUntilInvalidDatesAndExceptionsArePreserved() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.format.DateTimeFormat;
+
+                  class DateValidator {
+                      private static final String PATTERN = "yyyy-MM-dd";
+
+                      boolean isValid(String text) {
+                          try {
+                              DateTimeFormat.forPattern(PATTERN).parseDateTime(text);
+                              return true;
+                          } catch (IllegalArgumentException e) {
+                              return false;
+                          }
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
+        void leaveNamedZonedParserOnJodaEvenWhenItsPatternCanBeTranslated() {
+            rewriteRun(
+              //language=java
+              java(
+                """
+                  import org.joda.time.DateTime;
+                  import org.joda.time.format.DateTimeFormat;
+
+                  class TimestampParser {
+                      private static final String PATTERN = "yyyy-MM-dd HH:mm:ss ZZ";
+
+                      long parse(String text) {
+                          return DateTime.parse(text, DateTimeFormat.forPattern(PATTERN)).getMillis();
+                      }
+                  }
+                  """
+              )
+            );
+        }
+
+        @Test
         void doNotChangeFormattingWithMutablePattern() {
             rewriteRun(
               //language=java
