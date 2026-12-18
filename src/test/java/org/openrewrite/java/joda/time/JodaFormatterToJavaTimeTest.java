@@ -45,11 +45,13 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
         rewriteRun(
           java(
             """
+              import org.joda.time.format.DateTimeFormat;
+
               class A {
                   public void foo() {
-                      org.joda.time.format.DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
-                      org.joda.time.format.DateTimeFormat.shortTime();
-                      org.joda.time.format.DateTimeFormat.mediumTime();
+                      DateTimeFormat.forPattern("yyyy-MM-dd'T'HH:mm:ss.SSSZ");
+                      DateTimeFormat.shortTime();
+                      DateTimeFormat.mediumTime();
                   }
               }
               """,
@@ -104,6 +106,32 @@ class JodaFormatterToJavaTimeTest implements RewriteTest {
                       ZonedDateTime.parse("2024-10-25T15:45:00", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss").toFormatter(Locale.getDefault()).withZone(ZoneOffset.UTC));
                       ZonedDateTime.parse("2024-10-25T15:45:00", new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss").toFormatter(Locale.getDefault()).withZone(ZoneOffset.UTC)).toInstant().toEpochMilli();
                       new DateTimeFormatterBuilder().appendValue(ChronoField.YEAR, 4, 9, SignStyle.NORMAL).appendPattern("-MM-dd'T'HH:mm:ss").toFormatter(Locale.getDefault()).format(Optional.ofNullable(ZonedDateTime.now()).orElseGet(ZonedDateTime::now));
+                  }
+              }
+              """
+          )
+        );
+    }
+
+    @Test
+    void migrateClassesWithFqn() {
+        //language=java
+        rewriteRun(
+          java(
+            """
+              class A {
+                  public void foo() {
+                      org.joda.time.format.DateTimeFormat.forPattern("HH:mm:ss");
+                  }
+              }
+              """,
+            """
+              import java.time.format.DateTimeFormatter;
+              import java.util.Locale;
+
+              class A {
+                  public void foo() {
+                      DateTimeFormatter.ofPattern("HH:mm:ss", Locale.getDefault());
                   }
               }
               """
